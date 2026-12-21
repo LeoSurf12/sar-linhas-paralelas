@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planejador SAR - Busca em Linhas Paralelas (CBMSC / GBS)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace']
+                    },
+                    colors: {
+                        sar: {
+                            bg: '#0b1120',
+                            panel: '#111827',
+                            border: '#1f2937',
+                            accent: '#f59e0b',
+                            cyan: '#06b6d4',
+                            danger: '#ef4444',
+                            success: '#10b981'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+            background: #0f172a;
+        }
+        /* Custom scrollbar for tactical panels */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        /* Pulse animation for CSP marker */
+        @keyframes sarPulse {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .csp-marker-icon {
+            animation: sarPulse 2s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans flex flex-col h-screen overflow-hidden selection:bg-amber-500 selection:text-slate-950">
+
+    <!-- TOP NAVIGATION BAR -->
+    <header class="h-14 bg-slate-900 border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between shrink-0 z-30 shadow-lg">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shadow-md shadow-amber-500/20">
+                <i data-lucide="compass" class="w-5 h-5 stroke-[2.5]"></i>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-extrabold tracking-tight leading-none text-white flex items-center gap-2">
+                    Planejador SAR <span class="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-red-600 text-white">CBMSC / GBS</span>
+                </h1>
+                <p class="text-[11px] text-slate-400 font-medium mt-0.5">Busca em Linhas Paralelas • IAMSAR / IMRS</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- Toggle IMRS Modal -->
+            <button onclick="openModal('imrsModal')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition" title="Ver Tabela IMRF / BBS-CBMSC">
+                <i data-lucide="table-2" class="w-4 h-4 text-cyan-400"></i>
+                <span class="hidden md:inline">Tabela IMRF</span>
+            </button>
+
+            <!-- Export GPX Primary Action -->
+            <button onclick="exportGPX()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition cursor-pointer">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Exportar .GPX</span>
+            </button>
+
+            <!-- Mobile Sidebar Toggle -->
+            <button onclick="toggleSidebar()" class="lg:hidden p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200">
+                <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT LAYOUT -->
+    <div class="flex-1 flex relative overflow-hidden">
+
+        <!-- LEFT CONTROL SIDEBAR -->
+        <aside id="sidebar" class="w-full sm:w-96 lg:w-[400px] bg-slate-900/95 backdrop-blur-md border-r border-slate-800 flex flex-col z-20 absolute lg:relative inset-y-0 left-0 transform transition-transform duration-300 ease-in-out overflow-hidden shadow-2xl lg:shadow-none">
+            
+            <!-- Scrollable Controls -->
+            <div class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
+
+                <!-- 1. IMPORTAÇÃO DA ÁREA DE BUSCA -->
+                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> 1. Área de Busca (KML)
+                        </h2>
+                        <span id="areaStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-semibold">Sem área</span>
+                    </div>
+
+                    <!-- Dropzone -->
+                    <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-cyan-500 rounded-lg p-3 text-center cursor-pointer transition bg-slate-900/50">
+                        <input type="file" id="fileInput" accept=".kml" class="hidden" onchange="handleFileSelect(event)">
+                        <i data-lucide="upload-cloud" class="w-6 h-6 mx-auto text-slate-400 mb-1"></i>
+                        <p class="text-xs font-medium text-slate-300">Arraste seu arquivo <span class="text-cyan-400">.KML</span></p>
+                        <p class="text-[10px] text-slate-500">ou clique para selecionar o arquivo</p>
+                    </div>
+                </section>
+
+                <!-- 2. CONDIÇÕES AMBIENTAIS -->
+                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                            <i data-lucide="wind" class="w-3.5 h-3.5"></i> 2. Condições Ambientais
+                        </h2>
+                        <button id="btnFetchWeather" onclick="fetchOpenMeteo()" class="text-[11px] font-semibold px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 flex items-center gap-1 transition">
+                            <i data-lucide="refresh-cw" class="w-3 h-3"></i> Atualizar API
+                        </button>
+                    </div>
+
+                    <!-- Corrente Marinha -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Corrente Vel. (m/s)</label>
+                            <input type="number" id="currentSpeed" step="0.05" min="0" value="0.35" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Corrente Dir. (° para)</label>
+                            <input type="number" id="currentDir" min="0" max="359" value="25" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Vento -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Vento Vel. (nós)</label>
+                            <div class="relative">
+                                <input type="number" id="windSpeedKn" step="1" min="0" value="16" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
+                                <span id="windMsBadge" class="absolute right-2 top-1.5 text-[10px] text-slate-500 font-mono">8.2 m/s</span>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Vento Dir. (° para)</label>
+                            <input type="number" id="windDir" min="0" max="359" value="40" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Ondas e Visibilidade -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Altura de Ondas (m)</label>
+                            <input type="number" id="waveHeight" step="0.1" min="0" value="1.2" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Visibilidade (mn)</label>
+                            <select id="visibilityNm" onchange="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-semibold text-white focus:border-cyan-500 focus:outline-none">
+                                <option value="0.5">0.5 mn (Baixa / Neblina)</option>
+                                <option value="1">1.0 mn (Restrita)</option>
+                                <option value="3" selected>3.0 mn (Moderada)</option>
+                                <option value="5">5.0 mn (Boa)</option>
+                                <option value="10">10.0 mn (Excelente)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Quick External Links -->
+                    <div class="flex gap-2 pt-1">
+                        <a id="linkWindy" href="https://www.windy.com/?-27.62,-48.44,10" target="_blank" rel="noopener noreferrer" class="flex-1 text-center py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 flex items-center justify-center gap-1 transition">
+                            <i data-lucide="external-link" class="w-3 h-3 text-amber-400"></i> Windy
+                        </a>
+                        <a id="linkMohid" href="https://ciram.epagri.sc.gov.br/mohidsc/?source=mohid&variable=mag&time=42&domain=FPOLIS_Bays" target="_blank" rel="noopener noreferrer" class="flex-1 text-center py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 flex items-center justify-center gap-1 transition">
+                            <i data-lucide="external-link" class="w-3 h-3 text-cyan-400"></i> MOHID SC
+                        </a>
+                    </div>
+                    <!-- Selo de atualização da API -->
+                    <div id="apiUpdateBadge" class="hidden text-[10px] text-emerald-400 bg-emerald-950/50 border border-emerald-800/60 rounded-lg px-2 py-1 flex items-center justify-between font-mono">
+                        <span>Atualizado via Open-Meteo</span>
+                        <span id="apiUpdateTime">--:--</span>
+                    </div>
+                </section>
+
+                <!-- 3. TIPO DE ALVO (TABELA IMRF / BBS-CBMSC) -->
+                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                            <i data-lucide="target" class="w-3.5 h-3.5"></i> 3. Alvo (IMRF / BBS-CBMSC)
+                        </h2>
+                        <button onclick="resetToIMRS()" class="text-[10px] font-semibold text-slate-400 hover:text-cyan-400 transition" title="Restaurar valores da tabela">
+                            Auto Tabela
+                        </button>
+                    </div>
+
+                    <select id="targetType" onchange="manualParamsOverride=false; recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none">
+                        <option value="piw" selected>Pessoa na Água (PIW)</option>
+                        <option value="liferaft">Balsa Salva-Vidas</option>
+                        <option value="small_boat">Embarcação &lt;5 m</option>
+                        <option value="med_boat">Embarcação 5–15 m</option>
+                        <option value="night_unlit">Busca Noturna (sem iluminação)</option>
+                    </select>
+
+                    <div id="tableMatchBadge" class="text-[10px] bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between text-slate-300">
+                        <span>16–25 nós / 0.6–1.2m</span>
+                        <span class="text-amber-400 font-mono">14 pernadas/1h</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Espaçamento (mn)</label>
+                            <input type="number" id="sweepSpacing" step="0.01" min="0.05" value="0.10" oninput="manualOverrideParams()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Velocidade (nós)</label>
+                            <input type="number" id="searchSpeed" step="1" min="1" value="12" oninput="manualOverrideParams()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none">
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. ORIENTAÇÃO DAS PERNADAS (REGRA SAR) -->
+                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                            <i data-lucide="compass" class="w-3.5 h-3.5"></i> 4. Orientação das Pernadas
+                        </h2>
+                        <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700">
+                            <button id="modeAuto" onclick="setHeadingMode('auto')" class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500 text-slate-950">AUTO</button>
+                            <button id="modeManual" onclick="setHeadingMode('manual')" class="px-2 py-0.5 text-[10px] font-bold rounded text-slate-400 hover:text-white">MANUAL</button>
+                        </div>
+                    </div>
+
+                    <!-- Diagnostic Box -->
+                    <div id="ruleDiagnostic" class="bg-slate-900 border-l-4 border-amber-500 rounded-r-lg p-2.5 text-[11px] leading-relaxed text-slate-300">
+                        Carregue uma área de busca para calcular o diagnóstico de deriva (corrente + 3% do vento).
+                    </div>
+
+                    <!-- Margem da Costa (Recuo de Segurança) -->
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label for="coastMarginToggle" class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-300 cursor-pointer">
+                                <input type="checkbox" id="coastMarginToggle" checked onchange="recalculateSAR()" class="accent-cyan-500 w-3.5 h-3.5 rounded cursor-pointer">
+                                Margem da costa (m)
+                            </label>
+                            <input type="number" id="coastMarginM" min="0" max="500" step="10" value="100" oninput="recalculateSAR()" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right text-[11px] font-mono text-cyan-300 focus:border-cyan-500 focus:outline-none">
+                        </div>
+                        <p id="coastMarginInfo" class="text-[10px] text-slate-400 font-mono">Recuo interno ativo: 100 m das bordas do KML.</p>
+                    </div>
+
+                    <!-- Manual Slider -->
+                    <div id="manualSliderWrap" class="hidden pt-1">
+                        <div class="flex justify-between text-[10px] font-mono text-slate-400 mb-1">
+                            <span>Rumo Manual</span>
+                            <span id="manualHeadingLabel" class="text-amber-400 font-bold">000°</span>
+                        </div>
+                        <input type="range" id="manualHeading" min="0" max="359" value="25" oninput="onManualHeadingChange(this.value)" class="w-full accent-amber-500 cursor-pointer">
+                    </div>
+
+                    <!-- Edição Manual Interativa das Pernadas -->
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <button id="btnToggleEditRoute" onclick="toggleRouteEditMode()" class="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="move" class="w-3.5 h-3.5 text-cyan-400"></i>
+                                <span id="btnToggleEditRouteText">Editar Rota</span>
+                            </button>
+                            <button id="btnResetAutoRoute" onclick="resetAutoRoute()" class="hidden py-1.5 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] font-bold text-amber-300 flex items-center justify-center gap-1 transition cursor-pointer" title="Descartar edições manuais e regenerar rota automática">
+                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Resetar Rota Auto
+                            </button>
+                        </div>
+                        <div id="manualEditStatus" class="hidden text-[10px] text-amber-300 bg-amber-950/40 border border-amber-700/50 rounded px-2 py-1 flex items-center justify-between font-mono">
+                            <span>Rota editada manualmente</span>
+                            <span id="extraWaypointsCount">0 pts extras</span>
+                        </div>
+                        <p id="editRouteHint" class="hidden text-[10px] text-slate-400 leading-snug">
+                            Arraste os pontos para desviar de costões. Clique ou arraste o <strong class="text-cyan-300">+</strong> no meio de uma pernada para criar novo waypoint. <strong>Botão direito</strong> (ou Shift+clique) remove ponto extra.
+                        </p>
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- BOTTOM OPERATIONAL SUMMARY BAR -->
+            <div class="bg-slate-950 border-t border-slate-800 p-3 shrink-0">
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Distância</div>
+                        <div id="statDistance" class="text-sm font-mono font-bold text-amber-400">-- mn</div>
+                    </div>
+                    <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Pernadas</div>
+                        <div id="statLegs" class="text-sm font-mono font-bold text-cyan-400">--</div>
+                    </div>
+                    <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Tempo Est.</div>
+                        <div id="statTime" class="text-sm font-mono font-bold text-emerald-400">--h --m</div>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center mt-2 px-1 text-[10px] text-slate-400 font-mono">
+                    <span>Rumo Principal: <strong id="statHeading" class="text-white">---°</strong></span>
+                    <span>Deriva Comb.: <strong id="statDrift" class="text-cyan-300">-- m/s</strong></span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- MAP VIEWPORT -->
+        <main class="flex-1 relative">
+            <div id="map"></div>
+
+            <!-- Vector Compass SVG Overlay (reposicionado para baixo-esquerda) -->
+            <div class="absolute bottom-6 left-4 z-[900] bg-slate-900/90 backdrop-blur border border-slate-700/80 rounded-2xl p-2 shadow-2xl flex flex-col items-center">
+                <svg id="vectorCompass" width="92" height="92" viewBox="0 0 100 100">
+                    <circle cx="50" cy="50" r="44" fill="#0f172a" stroke="#334155" stroke-width="2" />
+                    <circle cx="50" cy="50" r="34" fill="none" stroke="#1e293b" stroke-width="1" stroke-dasharray="2,2" />
+                    <text x="50" y="14" text-anchor="middle" fill="#cbd5e1" font-size="9" font-weight="bold">N</text>
+                    <text x="50" y="92" text-anchor="middle" fill="#64748b" font-size="8">S</text>
+                    <text x="89" y="53" text-anchor="middle" fill="#64748b" font-size="8">L</text>
+                    <text x="11" y="53" text-anchor="middle" fill="#64748b" font-size="8">O</text>
+                    <!-- Current Vector (Cyan) -->
+                    <g id="compassCurrGroup" transform="rotate(25 50 50)">
+                        <line x1="50" y1="50" x2="50" y2="20" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" />
+                        <polygon points="50,14 45,23 55,23" fill="#38bdf8" />
+                    </g>
+                    <!-- Wind Vector (Orange) -->
+                    <g id="compassWindGroup" transform="rotate(40 50 50)">
+                        <line x1="50" y1="50" x2="50" y2="24" stroke="#f97316" stroke-width="2" stroke-linecap="round" stroke-dasharray="3,2" />
+                        <polygon points="50,18 46,26 54,26" fill="#f97316" />
+                    </g>
+                    <circle cx="50" cy="50" r="3" fill="#fff" />
+                </svg>
+                <div class="flex gap-2 text-[9px] font-mono mt-1">
+                    <span class="text-sky-400">Corr <strong id="compassCurrVal">0.35</strong></span>
+                    <span class="text-orange-400">Vento <strong id="compassWindVal">16kt</strong></span>
+                </div>
+            </div>
+
+            <!-- Floating Toast Message -->
+            <div id="toast" class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-[1500] bg-slate-900/95 border border-slate-700 text-white px-4 py-2.5 rounded-xl shadow-2xl items-center gap-2 text-xs font-semibold backdrop-blur-md">
+                <i data-lucide="info" class="w-4 h-4 text-cyan-400"></i>
+                <span id="toastText"></span>
+            </div>
+        </main>
+    </div>
+
+    <!-- MODAL: TABELA IMRF / BBS-CBMSC -->
+    <div id="imrsModal" class="hidden fixed inset-0 z-[2000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                        <i data-lucide="table-2" class="w-4 h-4 text-cyan-400"></i> Busca em trajetórias paralelas: espaçamento e pernada (IMRF / BBS-CBMSC)
+                    </h3>
+                    <p class="text-[11px] text-slate-400">Pernada (mn) | Espaçamento (mn) | Pernadas em 1 h conforme vento/mar.</p>
+                </div>
+                <button onclick="closeModal('imrsModal')" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 overflow-x-auto">
+                <table class="w-full text-[11px] text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-700 text-white uppercase text-[10px]">
+                            <th class="py-2 px-2 bg-slate-800">Tipo de Alvo / Visibilidade</th>
+                            <th class="py-2 px-2 text-center bg-emerald-800/80">&lt;16 nós / &lt;0.6m<br>(20 nós)</th>
+                            <th class="py-2 px-2 text-center bg-amber-600/80">16–25 nós / 0.6–1.2m<br>(12 nós)</th>
+                            <th class="py-2 px-2 text-center bg-red-700/80">&gt;25 nós / &gt;1.2m<br>(8 nós)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800 font-mono text-slate-200">
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-amber-300">Pessoa na Água (&lt;3 mn)</td><td class="py-2 px-2 text-center">1.00 | 0.17 | 17/h</td><td class="py-2 px-2 text-center">0.75 | 0.10 | 14/h</td><td class="py-2 px-2 text-center">0.50 | 0.07 | 14/h</td></tr>
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-emerald-300">Balsa Salva-Vidas (1 mn)</td><td class="py-2 px-2 text-center">2.00 | 0.83 | 7/h</td><td class="py-2 px-2 text-center">1.50 | 0.40 | 6/h</td><td class="py-2 px-2 text-center">1.00 | 0.20 | 6/h</td></tr>
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-emerald-300">Balsa Salva-Vidas (3 mn)</td><td class="py-2 px-2 text-center">3.50 | 2.00 | 4/h</td><td class="py-2 px-2 text-center">2.50 | 1.00 | 3/h</td><td class="py-2 px-2 text-center">1.50 | 0.50 | 4/h</td></tr>
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-emerald-300">Balsa Salva-Vidas (5 mn)</td><td class="py-2 px-2 text-center">4.00 | 2.66 | 3/h</td><td class="py-2 px-2 text-center">3.00 | 1.35 | 3/h</td><td class="py-2 px-2 text-center">2.00 | 0.67 | 3/h</td></tr>
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-sky-300">Embarcação &lt;5 m (1 mn)</td><td class="py-2 px-2 text-center">1.50 | 0.42 | 10/h</td><td class="py-2 px-2 text-center">1.00 | 0.20 | 10/h</td><td class="py-2 px-2 text-center">1.00 | 0.10 | 7/h</td></tr>
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-sky-300">Embarcação &lt;5 m (3 mn)</td><td class="py-2 px-2 text-center">2.00 | 0.83 | 7/h</td><td class="py-2 px-2 text-center">1.50 | 0.40 | 6/h</td><td class="py-2 px-2 text-center">1.00 | 0.20 | 6/h</td></tr>
+                        <tr><td class="py-2 px-2 font-sans font-semibold text-indigo-300">Embarcação 5–15 m (1 mn)</td><td class="py-2 px-2 text-center">2.00 | 0.83 | 7/h</td><td class="py-2 px-2 text-center">1.50 | 0.40 | 6/h</td><td class="py-2 px-2 text-center">1.00 | 0.20 | 6/h</td></tr>
+                        <tr class="bg-blue-950/40"><td class="py-2 px-2 font-sans font-semibold text-red-300">Busca Noturna (sem luz)</td><td colspan="3" class="py-2 px-2 text-center text-cyan-300">Busca a 8 nós: Pernada 0.75 mn | Espaçamento 0.10 mn | 9 pernadas/1h</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: CARTA NÁUTICA 1902 (.geotiff) -->
+    <div id="cartaModal" class="hidden fixed inset-0 z-[2000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <i data-lucide="map" class="w-4 h-4 text-amber-400"></i> Carta Náutica 1902 (.geotiff)
+                </h3>
+                <button onclick="closeModal('cartaModal')" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-3 text-xs text-slate-300">
+                <p>A <strong>Carta 1902</strong> (Ilha de Santa Catarina) em formato Raster/GeoTIFF pode ser baixada gratuitamente no portal oficial da <strong>Marinha do Brasil (DHN)</strong>.</p>
+                <a href="https://www.marinha.mil.br/chm/dados-do-segnav/cartas-raster" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold flex items-center justify-center gap-2 transition">
+                    <i data-lucide="external-link" class="w-4 h-4"></i> Abrir Portal DHN / Marinha do Brasil
+                </a>
+                <p class="text-[11px] text-slate-400 pt-2 border-t border-slate-800">
+                    Para uso offline na embarcação, importe o arquivo <code>.geotiff</code> junto com o <code>.gpx</code> exportado diretamente no OpenCPN ou no seu chartplotter.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // TABELA EXATA IMRF / BBS-CBMSC
+        // ============================================================
+        const IMRF_TABLE = {
+            piw: {
+                default: {
+                    low:  { speed: 20, leg: 1.00, spacing: 0.17, legs1h: 17, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 0.75, spacing: 0.10, legs1h: 14, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 0.50, spacing: 0.07, legs1h: 14, label: '>25 nós / >1.2m' }
+                }
+            },
+            liferaft: {
+                1: {
+                    low:  { speed: 20, leg: 2.00, spacing: 0.83, legs1h: 7, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 1.50, spacing: 0.40, legs1h: 6, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 1.00, spacing: 0.20, legs1h: 6, label: '>25 nós / >1.2m' }
+                },
+                3: {
+                    low:  { speed: 20, leg: 3.50, spacing: 2.00, legs1h: 4, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 2.50, spacing: 1.00, legs1h: 3, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 1.50, spacing: 0.50, legs1h: 4, label: '>25 nós / >1.2m' }
+                },
+                5: {
+                    low:  { speed: 20, leg: 4.00, spacing: 2.66, legs1h: 3, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 3.00, spacing: 1.35, legs1h: 3, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 2.00, spacing: 0.67, legs1h: 3, label: '>25 nós / >1.2m' }
+                }
+            },
+            small_boat: {
+                1: {
+                    low:  { speed: 20, leg: 1.50, spacing: 0.42, legs1h: 10, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 1.00, spacing: 0.20, legs1h: 10, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 1.00, spacing: 0.10, legs1h: 7,  label: '>25 nós / >1.2m' }
+                },
+                3: {
+                    low:  { speed: 20, leg: 2.00, spacing: 0.83, legs1h: 7, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 1.50, spacing: 0.40, legs1h: 6, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 1.00, spacing: 0.20, legs1h: 6, label: '>25 nós / >1.2m' }
+                }
+            },
+            med_boat: {
+                1: {
+                    low:  { speed: 20, leg: 2.00, spacing: 0.83, legs1h: 7, label: '<16 nós / <0.6m' },
+                    mid:  { speed: 12, leg: 1.50, spacing: 0.40, legs1h: 6, label: '16–25 nós / 0.6–1.2m' },
+                    high: { speed: 8,  leg: 1.00, spacing: 0.20, legs1h: 6, label: '>25 nós / >1.2m' }
+                }
+            },
+            night_unlit: {
+                default: {
+                    low:  { speed: 8, leg: 0.75, spacing: 0.10, legs1h: 9, label: 'Busca Noturna (8 nós)' },
+                    mid:  { speed: 8, leg: 0.75, spacing: 0.10, legs1h: 9, label: 'Busca Noturna (8 nós)' },
+                    high: { speed: 8, leg: 0.75, spacing: 0.10, legs1h: 9, label: 'Busca Noturna (8 nós)' }
+                }
+            }
+        };
+
+        const EARTH_RADIUS_M = 6371000;
+        const NM_TO_M = 1852;
+        const KNOTS_TO_MS = 0.514444;
+
+        // Estado global da aplicação
+        let map;
+        let areaPolygonCoords = []; // Array of [lat, lon]
+        let searchPatternCoords = []; // Array of [lat, lon] representing the trackline
+        let searchLegsCount = 0;
+        let totalDistanceNm = 0;
+        let calculatedHeading = 0;
+        let headingMode = 'auto'; // 'auto' | 'manual'
+        let manualParamsOverride = false;
+        let isRouteEditMode = false;
+        let isRouteManuallyEdited = false;
+        let baseWaypointsCount = 0;
+
+        // Camadas Leaflet
+        let areaLayer = null;
+        let areaLayerGroup = L.layerGroup();
+        let patternLayerGroup = L.layerGroup();
+        let patternLayer = null;
+        let markersLayer = L.layerGroup();
+        let editHandlesLayer = L.layerGroup();
+        let vectorsLayer = L.layerGroup();
+        let layerControl = null;
+
+        // ============================================================
+        // INICIALIZAÇÃO
+        // ============================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initMap();
+            setupDragAndDrop();
+        });
+
+        function initMap() {
+            // Camada Principal: Esri World Imagery (Satélite)
+            const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 18,
+                attribution: 'Esri World Imagery'
+            });
+
+            // Camada Náutica: OpenSeaMap
+            const seaMarks = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {
+                maxZoom: 18,
+                opacity: 0.9
+            });
+
+            map = L.map('map', {
+                zoomControl: true,
+                center: [-27.32, -48.35],
+                zoom: 11,
+                layers: [esriSat, seaMarks, areaLayerGroup, patternLayerGroup, markersLayer, editHandlesLayer, vectorsLayer]
+            });
+
+            const baseMaps = {
+                "Satélite (Esri)": esriSat
+            };
+
+            const overlayMaps = {
+                "Sinalização Náutica (OpenSeaMap)": seaMarks,
+                "Área de Busca (KML)": areaLayerGroup,
+                "Padrão de Busca": patternLayerGroup
+            };
+
+            layerControl = L.control.layers(baseMaps, overlayMaps, { position: 'topright' }).addTo(map);
+        }
+
+        // ============================================================
+        // UTILITÁRIOS DE UI
+        // ============================================================
+        let toastTimeout = null;
+        function showToast(msg, duration = 3500) {
+            const toast = document.getElementById('toast');
+            const toastText = document.getElementById('toastText');
+            if (!toast || !toastText) return;
+            toastText.textContent = msg;
+            toast.classList.remove('hidden');
+            toast.classList.add('flex');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+                toast.classList.remove('flex');
+            }, duration);
+        }
+
+        function openModal(id) {
+            const el = document.getElementById(id);
+            if (el) el.classList.remove('hidden');
+        }
+
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            if (el) el.classList.add('hidden');
+        }
+
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            if (sb) sb.classList.toggle('-translate-x-full');
+        }
+
+        // ============================================================
+        // IMPORTAÇÃO DE ARQUIVO (.KML)
+        // ============================================================
+        function setupDragAndDrop() {
+            const dz = document.getElementById('dropzone');
+            dz.addEventListener('click', () => document.getElementById('fileInput').click());
+            dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('border-cyan-400', 'bg-cyan-950/30'); });
+            dz.addEventListener('dragleave', () => dz.classList.remove('border-cyan-400', 'bg-cyan-950/30'));
+            dz.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dz.classList.remove('border-cyan-400', 'bg-cyan-950/30');
+                if (e.dataTransfer.files.length) processFile(e.dataTransfer.files[0]);
+            });
+        }
+
+        function handleFileSelect(event) {
+            if (event.target.files.length) processFile(event.target.files[0]);
+        }
+
+        function processFile(file) {
+            const reader = new FileReader();
+            const ext = file.name.split('.').pop().toLowerCase();
+            reader.onload = (e) => {
+                try {
+                    if (ext !== 'kml') throw new Error('Formato não suportado. Selecione um arquivo .KML');
+                    const coords = parseKML(e.target.result);
+
+                    if (coords.length < 3) throw new Error('O arquivo deve conter pelo menos 3 coordenadas formando uma área.');
+                    setSearchArea(coords, file.name);
+                    showToast(`Área carregada: ${file.name} (${coords.length} vértices)`);
+                } catch (err) {
+                    showToast('Erro ao ler arquivo: ' + err.message, 5000);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function parseKML(xmlText) {
+            const parser = new DOMParser();
+            const xml = parser.parseFromString(xmlText, 'text/xml');
+            const coordNodes = xml.getElementsByTagName('coordinates');
+            const coords = [];
+            for (let node of coordNodes) {
+                const raw = node.textContent.trim().split(/\s+/);
+                for (let pt of raw) {
+                    const parts = pt.split(',');
+                    if (parts.length >= 2) {
+                        const lon = parseFloat(parts[0]);
+                        const lat = parseFloat(parts[1]);
+                        if (!isNaN(lat) && !isNaN(lon)) coords.push([lat, lon]);
+                    }
+                }
+                if (coords.length >= 3) break;
+            }
+            return coords;
+        }
+
+        function setSearchArea(coords, label) {
+            // Remove duplicate closing point if present
+            if (coords.length > 3) {
+                const first = coords[0];
+                const last = coords[coords.length - 1];
+                if (Math.abs(first[0] - last[0]) < 1e-6 && Math.abs(first[1] - last[1]) < 1e-6) {
+                    coords.pop();
+                }
+            }
+            areaPolygonCoords = coords;
+            isRouteManuallyEdited = false;
+            areaLayerGroup.clearLayers();
+            areaLayer = L.polygon(coords, {
+                color: '#06b6d4',
+                weight: 2.5,
+                fillColor: '#06b6d4',
+                fillOpacity: 0.18
+            }).addTo(areaLayerGroup);
+
+            map.fitBounds(areaLayer.getBounds(), { padding: [50, 50] });
+
+            const badge = document.getElementById('areaStatusBadge');
+            badge.textContent = label;
+            badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-700 font-semibold';
+
+            updateExternalLinks();
+            recalculateSAR();
+        }
+
+        // ============================================================
+        // INTEGRAÇÃO API OPEN-METEO (Vento e Ondas)
+        // ============================================================
+        async function fetchOpenMeteo() {
+            // Usa o centro da área KML se houver; senão usa o centro do mapa (fallback: Florianópolis/SC)
+            let lat = -27.38, lon = -48.45;
+            if (areaPolygonCoords.length >= 3) {
+                const c = getCentroid(areaPolygonCoords);
+                lat = c[0]; lon = c[1];
+            } else if (map) {
+                const center = map.getCenter();
+                lat = center.lat; lon = center.lng;
+            }
+
+            const btn = document.getElementById('btnFetchWeather');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i> Buscando...';
+                lucide.createIcons();
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+            try {
+                // Weather API (Vento em nós + Visibilidade em m) e Marine API (Ondas + Corrente)
+                const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=wind_speed_10m,wind_direction_10m,visibility&hourly=wind_speed_10m,wind_direction_10m,visibility&wind_speed_unit=kn&forecast_days=1`;
+                const mUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=wave_height,ocean_current_velocity,ocean_current_direction&hourly=wave_height,ocean_current_velocity,ocean_current_direction&forecast_days=1`;
+
+                const [wRes, mRes] = await Promise.all([
+                    fetch(wUrl, { signal: controller.signal }),
+                    fetch(mUrl, { signal: controller.signal })
+                ]);
+                clearTimeout(timeoutId);
+
+                if (!wRes.ok) throw new Error(`HTTP ${wRes.status} na API de Vento`);
+                const wData = await wRes.json();
+                const mData = mRes.ok ? await mRes.json() : null;
+                const hourIdx = new Date().getHours();
+
+                let updatedWind = false;
+                if (wData?.current?.wind_speed_10m != null) {
+                    const ws = Math.round(wData.current.wind_speed_10m);
+                    // Open-Meteo retorna direção DE ONDE vem o vento; somamos 180° para PARA ONDE vai
+                    const wDirTo = (Math.round(wData.current.wind_direction_10m || 0) + 180) % 360;
+                    document.getElementById('windSpeedKn').value = ws;
+                    document.getElementById('windDir').value = wDirTo;
+                    updatedWind = true;
+                } else if (wData?.hourly?.wind_speed_10m?.length) {
+                    const ws = Math.round(wData.hourly.wind_speed_10m[hourIdx] ?? wData.hourly.wind_speed_10m[0]);
+                    const wDirTo = (Math.round(wData.hourly.wind_direction_10m[hourIdx] ?? wData.hourly.wind_direction_10m[0] ?? 0) + 180) % 360;
+                    document.getElementById('windSpeedKn').value = ws;
+                    document.getElementById('windDir').value = wDirTo;
+                    updatedWind = true;
+                }
+
+                // Visibilidade (metros -> milhas náuticas -> opção mais próxima da tabela IMRF)
+                const visM = wData?.current?.visibility ?? wData?.hourly?.visibility?.[hourIdx] ?? wData?.hourly?.visibility?.[0];
+                if (visM != null) {
+                    const visNmCalc = visM / NM_TO_M;
+                    const visSelect = document.getElementById('visibilityNm');
+                    if (visNmCalc < 0.75) visSelect.value = '0.5';
+                    else if (visNmCalc < 2.0) visSelect.value = '1';
+                    else if (visNmCalc < 4.0) visSelect.value = '3';
+                    else if (visNmCalc < 7.5) visSelect.value = '5';
+                    else visSelect.value = '10';
+                }
+
+                // Altura de Ondas
+                const wh = mData?.current?.wave_height ?? mData?.hourly?.wave_height?.[hourIdx] ?? mData?.hourly?.wave_height?.[0];
+                if (wh != null) {
+                    document.getElementById('waveHeight').value = Number(wh).toFixed(1);
+                }
+
+                // Corrente Marinha: confere a unidade retornada pela API e converte para m/s se necessário
+                const hasCurrentVel = mData?.current?.ocean_current_velocity != null;
+                const currVelRaw = hasCurrentVel
+                    ? mData.current.ocean_current_velocity
+                    : (mData?.hourly?.ocean_current_velocity?.[hourIdx] ?? mData?.hourly?.ocean_current_velocity?.[0]);
+
+                const currUnitRaw = hasCurrentVel
+                    ? (mData?.current_units?.ocean_current_velocity || 'km/h')
+                    : (mData?.hourly_units?.ocean_current_velocity || 'km/h');
+                const currUnit = currUnitRaw.trim().toLowerCase();
+
+                let currVel = null;
+                let currConvLog = '';
+                if (currVelRaw != null && !isNaN(Number(currVelRaw))) {
+                    const rawNum = Number(currVelRaw);
+                    if (currUnit.includes('km/h') || currUnit.includes('kmh')) {
+                        currVel = rawNum / 3.6;
+                        currConvLog = `${rawNum.toFixed(2)} ${currUnitRaw} → ${currVel.toFixed(2)} m/s`;
+                    } else if (currUnit.includes('kn') || currUnit.includes('kt') || currUnit.includes('nó')) {
+                        currVel = rawNum * KNOTS_TO_MS;
+                        currConvLog = `${rawNum.toFixed(2)} ${currUnitRaw} → ${currVel.toFixed(2)} m/s`;
+                    } else if (currUnit.includes('mp/h') || currUnit.includes('mph')) {
+                        currVel = rawNum * 0.44704;
+                        currConvLog = `${rawNum.toFixed(2)} ${currUnitRaw} → ${currVel.toFixed(2)} m/s`;
+                    } else {
+                        // Já está em m/s
+                        currVel = rawNum;
+                        currConvLog = `${currVel.toFixed(2)} m/s`;
+                    }
+                    document.getElementById('currentSpeed').value = currVel.toFixed(2);
+                }
+
+                const currDeg = mData?.current?.ocean_current_direction ?? mData?.hourly?.ocean_current_direction?.[hourIdx] ?? mData?.hourly?.ocean_current_direction?.[0];
+                if (currDeg != null) {
+                    document.getElementById('currentDir').value = Math.round(currDeg) % 360;
+                }
+
+                if (updatedWind) {
+                    const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                    const badge = document.getElementById('apiUpdateBadge');
+                    const timeEl = document.getElementById('apiUpdateTime');
+                    if (badge && timeEl) {
+                        timeEl.textContent = nowStr;
+                        badge.classList.remove('hidden');
+                    }
+                    const currNote = currVel != null ? ` | Corr: ${currConvLog}` : ' (sem grade de corrente neste ponto)';
+                    showToast(`Atualizado via Open-Meteo${currNote} às ${nowStr}.`, 5500);
+                } else {
+                    showToast('API respondeu sem dados meteorológicos para este ponto.', 4500);
+                }
+            } catch (err) {
+                clearTimeout(timeoutId);
+                const msg = err.name === 'AbortError'
+                    ? 'Tempo esgotado (timeout) ao consultar Open-Meteo.'
+                    : `Falha ao consultar API: ${err.message}. Verifique conexão ou insira manualmente.`;
+                showToast(msg, 5000);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i data-lucide="refresh-cw" class="w-3 h-3"></i> Atualizar API';
+                    lucide.createIcons();
+                }
+                recalculateSAR();
+            }
+        }
+
+        function updateExternalLinks() {
+            if (!areaPolygonCoords.length) return;
+            const c = getCentroid(areaPolygonCoords);
+            document.getElementById('linkWindy').href = `https://www.windy.com/?${c[0].toFixed(3)},${c[1].toFixed(3)},10,i:pressure,p:wind`;
+        }
+
+        // ============================================================
+        // LÓGICA SAR, DERIVA E GERAÇÃO DE LINHAS PARALELAS
+        // ============================================================
+        function setHeadingMode(mode) {
+            headingMode = mode;
+            const btnAuto = document.getElementById('modeAuto');
+            const btnManual = document.getElementById('modeManual');
+            const sliderWrap = document.getElementById('manualSliderWrap');
+            if (mode === 'auto') {
+                btnAuto.className = 'px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500 text-slate-950';
+                btnManual.className = 'px-2 py-0.5 text-[10px] font-bold rounded text-slate-400 hover:text-white';
+                sliderWrap.classList.add('hidden');
+            } else {
+                btnManual.className = 'px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500 text-slate-950';
+                btnAuto.className = 'px-2 py-0.5 text-[10px] font-bold rounded text-slate-400 hover:text-white';
+                sliderWrap.classList.remove('hidden');
+            }
+            recalculateSAR();
+        }
+
+        function onManualHeadingChange(val) {
+            document.getElementById('manualHeadingLabel').textContent = `${String(val).padStart(3, '0')}°`;
+            recalculateSAR();
+        }
+
+        function manualOverrideParams() {
+            manualParamsOverride = true;
+            recalculateSAR();
+        }
+
+        function resetToIMRS() {
+            manualParamsOverride = false;
+            recalculateSAR();
+            showToast('Parâmetros restaurados pela tabela IMRS.');
+        }
+
+        function toggleRouteEditMode() {
+            if (!searchPatternCoords.length) {
+                showToast('Carregue um arquivo .KML para gerar a rota antes de editar.');
+                return;
+            }
+            isRouteEditMode = !isRouteEditMode;
+            updateEditModeUI();
+            if (isRouteEditMode) {
+                renderEditHandles();
+                showToast('Modo de edição ativo: arraste waypoints ou use (+) para inserir.');
+            } else {
+                editHandlesLayer.clearLayers();
+                showToast('Modo de edição desativado.');
+            }
+        }
+
+        function resetAutoRoute() {
+            isRouteManuallyEdited = false;
+            updateEditModeUI();
+            recalculateSAR();
+            showToast('Rota automática restaurada.');
+        }
+
+        function updateEditModeUI() {
+            const btn = document.getElementById('btnToggleEditRoute');
+            const btnText = document.getElementById('btnToggleEditRouteText');
+            const btnReset = document.getElementById('btnResetAutoRoute');
+            const status = document.getElementById('manualEditStatus');
+            const extraCountEl = document.getElementById('extraWaypointsCount');
+            const hint = document.getElementById('editRouteHint');
+
+            if (btn && btnText) {
+                if (isRouteEditMode) {
+                    btn.className = 'flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 border border-cyan-400 text-[11px] font-bold text-white flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-cyan-600/20';
+                    btnText.textContent = 'Concluir Edição';
+                } else {
+                    btn.className = 'flex-1 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                    btnText.textContent = 'Editar Rota';
+                }
+            }
+            if (hint) hint.classList.toggle('hidden', !isRouteEditMode);
+            if (btnReset) btnReset.classList.toggle('hidden', !isRouteManuallyEdited);
+            if (status) status.classList.toggle('hidden', !isRouteManuallyEdited);
+            if (extraCountEl) {
+                const extras = Math.max(0, searchPatternCoords.length - baseWaypointsCount);
+                extraCountEl.textContent = `${extras} pt${extras === 1 ? '' : 's'} extra${extras === 1 ? '' : 's'}`;
+            }
+        }
+
+        function updateRouteMetricsFromCoords() {
+            totalDistanceNm = 0;
+            for (let i = 1; i < searchPatternCoords.length; i++) {
+                totalDistanceNm += haversineNm(searchPatternCoords[i - 1], searchPatternCoords[i]);
+            }
+            const searchSpdKn = parseFloat(document.getElementById('searchSpeed').value) || 12;
+            const hours = totalDistanceNm / searchSpdKn;
+            const h = Math.floor(hours);
+            const m = Math.round((hours - h) * 60);
+            document.getElementById('statDistance').textContent = `${totalDistanceNm.toFixed(2)} mn`;
+            document.getElementById('statLegs').textContent = `${searchLegsCount}`;
+            document.getElementById('statTime').textContent = `${h}h ${String(m).padStart(2, '0')}m`;
+        }
+
+        function redrawPatternEndpoints() {
+            markersLayer.clearLayers();
+            if (searchPatternCoords.length >= 2) {
+                const csp = searchPatternCoords[0];
+                L.circleMarker(csp, { radius: 8, fillColor: '#f97316', color: '#fff', weight: 2, fillOpacity: 1, className: 'csp-marker-icon' })
+                    .bindPopup(`<b>CSP - Início da Busca</b><br>Lat: ${csp[0].toFixed(5)}<br>Lon: ${csp[1].toFixed(5)}`)
+                    .addTo(markersLayer);
+
+                const end = searchPatternCoords[searchPatternCoords.length - 1];
+                L.circleMarker(end, { radius: 7, fillColor: '#ef4444', color: '#fff', weight: 2, fillOpacity: 1 })
+                    .bindPopup(`<b>Fim da Busca</b><br>Lat: ${end[0].toFixed(5)}<br>Lon: ${end[1].toFixed(5)}`)
+                    .addTo(markersLayer);
+            }
+        }
+
+        function renderEditHandles() {
+            editHandlesLayer.clearLayers();
+            if (!isRouteEditMode || searchPatternCoords.length < 2) return;
+
+            // Marcadores arrastáveis em todos os vértices/waypoints (CSP, extremidades e FIM)
+            searchPatternCoords.forEach((pt, idx) => {
+                const isFirst = idx === 0;
+                const isLast = idx === searchPatternCoords.length - 1;
+                const bg = isFirst ? '#f97316' : (isLast ? '#ef4444' : '#38bdf8');
+                const size = (isFirst || isLast) ? 16 : 12;
+
+                const icon = L.divIcon({
+                    className: 'custom-wp-handle',
+                    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:2px solid #ffffff;box-shadow:0 0 8px rgba(0,0,0,0.85);cursor:grab;"></div>`,
+                    iconSize: [size, size],
+                    iconAnchor: [size / 2, size / 2]
+                });
+
+                const marker = L.marker(pt, { icon, draggable: true, zIndexOffset: 1000 }).addTo(editHandlesLayer);
+
+                marker.on('drag', (e) => {
+                    const ll = e.target.getLatLng();
+                    searchPatternCoords[idx] = [ll.lat, ll.lng];
+                    if (patternLayer) patternLayer.setLatLngs(searchPatternCoords);
+                    updateRouteMetricsFromCoords();
+                });
+
+                marker.on('dragend', () => {
+                    isRouteManuallyEdited = true;
+                    updateEditModeUI();
+                    redrawPatternEndpoints();
+                    renderEditHandles();
+                });
+
+                // Botão direito (ou Shift + clique) remove waypoint intermediário
+                const removeWp = () => {
+                    if (searchPatternCoords.length <= 2) {
+                        showToast('A rota precisa manter pelo menos 2 waypoints (CSP e FIM).');
+                        return;
+                    }
+                    searchPatternCoords.splice(idx, 1);
+                    isRouteManuallyEdited = true;
+                    if (patternLayer) patternLayer.setLatLngs(searchPatternCoords);
+                    updateRouteMetricsFromCoords();
+                    updateEditModeUI();
+                    redrawPatternEndpoints();
+                    renderEditHandles();
+                    showToast('Waypoint removido.');
+                };
+
+                marker.on('contextmenu', (e) => {
+                    L.DomEvent.preventDefault(e);
+                    removeWp();
+                });
+
+                marker.on('click', (e) => {
+                    if (e.originalEvent && e.originalEvent.shiftKey) {
+                        L.DomEvent.stopPropagation(e);
+                        removeWp();
+                    }
+                });
+            });
+
+            // Marcadores intermediários (+) no meio de cada segmento para inserir novo waypoint
+            for (let i = 0; i < searchPatternCoords.length - 1; i++) {
+                const p1 = searchPatternCoords[i];
+                const p2 = searchPatternCoords[i + 1];
+                const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+
+                const midIcon = L.divIcon({
+                    className: 'custom-mid-handle',
+                    html: `<div style="width:16px;height:16px;border-radius:9999px;background:rgba(15,23,42,0.92);border:1.5px solid #22d3ee;color:#22d3ee;font-size:12px;font-weight:bold;line-height:12px;text-align:center;box-shadow:0 0 6px rgba(0,0,0,0.8);cursor:pointer;">+</div>`,
+                    iconSize: [16, 16],
+                    iconAnchor: [8, 8]
+                });
+
+                const midMarker = L.marker(mid, { icon: midIcon, draggable: true, zIndexOffset: 900 }).addTo(editHandlesLayer);
+                let insertedIdx = null;
+
+                midMarker.on('click', () => {
+                    searchPatternCoords.splice(i + 1, 0, [mid[0], mid[1]]);
+                    isRouteManuallyEdited = true;
+                    if (patternLayer) patternLayer.setLatLngs(searchPatternCoords);
+                    updateRouteMetricsFromCoords();
+                    updateEditModeUI();
+                    renderEditHandles();
+                    showToast('Novo waypoint inserido! Arraste-o para desviar do obstáculo.');
+                });
+
+                midMarker.on('dragstart', () => {
+                    insertedIdx = i + 1;
+                    searchPatternCoords.splice(insertedIdx, 0, [mid[0], mid[1]]);
+                    isRouteManuallyEdited = true;
+                });
+
+                midMarker.on('drag', (e) => {
+                    if (insertedIdx === null) return;
+                    const ll = e.target.getLatLng();
+                    searchPatternCoords[insertedIdx] = [ll.lat, ll.lng];
+                    if (patternLayer) patternLayer.setLatLngs(searchPatternCoords);
+                    updateRouteMetricsFromCoords();
+                });
+
+                midMarker.on('dragend', () => {
+                    insertedIdx = null;
+                    updateEditModeUI();
+                    redrawPatternEndpoints();
+                    renderEditHandles();
+                });
+            }
+        }
+
+        function drawVectors(centroid, currSpeed, currDir, windKn, windDir) {
+            vectorsLayer.clearLayers();
+            const cg = document.getElementById('compassCurrGroup');
+            const wg = document.getElementById('compassWindGroup');
+            if (cg) cg.setAttribute('transform', `rotate(${currDir} 50 50)`);
+            if (wg) wg.setAttribute('transform', `rotate(${windDir} 50 50)`);
+            const cv = document.getElementById('compassCurrVal');
+            const wv = document.getElementById('compassWindVal');
+            if (cv) cv.textContent = `${currSpeed.toFixed(2)}`;
+            if (wv) wv.textContent = `${Math.round(windKn)}kt`;
+
+            if (currSpeed > 0) {
+                const endCurr = destinationPoint(centroid[0], centroid[1], currDir, Math.min(3000, currSpeed * 2500));
+                L.polyline([centroid, endCurr], { color: '#38bdf8', weight: 3, dashArray: '6,4' }).addTo(vectorsLayer);
+            }
+            if (windKn > 0) {
+                const endWind = destinationPoint(centroid[0], centroid[1], windDir, Math.min(3000, windKn * 100));
+                L.polyline([centroid, endWind], { color: '#f97316', weight: 2.5 }).addTo(vectorsLayer);
+            }
+        }
+
+        function recalculateSAR() {
+            if (!areaPolygonCoords.length) return;
+
+            const currSpeed = parseFloat(document.getElementById('currentSpeed').value) || 0;
+            const currDir = parseFloat(document.getElementById('currentDir').value) || 0;
+            const windKn = parseFloat(document.getElementById('windSpeedKn').value) || 0;
+            const windDir = parseFloat(document.getElementById('windDir').value) || 0;
+            const waveH = parseFloat(document.getElementById('waveHeight').value) || 0;
+            const visNm = parseFloat(document.getElementById('visibilityNm').value) || 3;
+            const targetKey = document.getElementById('targetType').value || 'piw';
+            const windMs = windKn * KNOTS_TO_MS;
+
+            const windMsBadge = document.getElementById('windMsBadge');
+            if (windMsBadge) windMsBadge.textContent = `${windMs.toFixed(1)} m/s`;
+
+            // 1. Espaçamento e Velocidade pela Tabela EXATA IMRF / BBS-CBMSC
+            const targetObj = IMRF_TABLE[targetKey] || IMRF_TABLE.piw;
+            const visKey = targetObj[visNm] ? visNm : (targetObj[1] ? 1 : 'default');
+            const tier = (windKn > 25 || waveH > 1.2) ? 'high' : ((windKn >= 16 || waveH >= 0.6) ? 'mid' : 'low');
+            const row = targetObj[visKey][tier];
+
+            let spacingNm = row.spacing;
+            let searchSpdKn = row.speed;
+
+            const badgeEl = document.getElementById('tableMatchBadge');
+            if (badgeEl) {
+                badgeEl.innerHTML = `<span>${row.label}</span><span class="text-amber-400 font-mono">${row.legs1h} pernadas/1h</span>`;
+            }
+
+            if (!manualParamsOverride) {
+                document.getElementById('sweepSpacing').value = spacingNm.toFixed(2);
+                document.getElementById('searchSpeed').value = searchSpdKn.toFixed(0);
+            } else {
+                spacingNm = parseFloat(document.getElementById('sweepSpacing').value) || spacingNm;
+                searchSpdKn = parseFloat(document.getElementById('searchSpeed').value) || searchSpdKn;
+            }
+
+            // 2. Cálculo Vetorial de Deriva (Corrente + 3% do Vento)
+            const cRad = toRad(currDir);
+            const wRad = toRad(windDir);
+            const cx = currSpeed * Math.sin(cRad);
+            const cy = currSpeed * Math.cos(cRad);
+            const wx3 = (windMs * 0.03) * Math.sin(wRad);
+            const wy3 = (windMs * 0.03) * Math.cos(wRad);
+
+            const combX = cx + wx3;
+            const combY = cy + wy3;
+            const combSpeed = Math.hypot(combX, combY);
+            const combDir = (toDeg(Math.atan2(combX, combY)) + 360) % 360;
+
+            const angleDiff = getAngularDiff(currDir, windDir);
+
+            // 3. Regra Automática de Orientação das Pernadas
+            let diagHTML = '';
+            if (headingMode === 'manual') {
+                calculatedHeading = parseFloat(document.getElementById('manualHeading').value) || 0;
+                diagHTML = `<strong class="text-amber-400">Modo Manual:</strong> Pernadas fixadas em <strong>${String(calculatedHeading).padStart(3, '0')}°</strong>.`;
+            } else {
+                if (targetKey === 'piw') {
+                    if (currSpeed > 0.25) {
+                        calculatedHeading = Math.round(currDir);
+                        diagHTML = `<strong class="text-emerald-400">Regra PIW Ativada:</strong> Corrente (${currSpeed.toFixed(2)} m/s) &gt; 0,25 m/s. Pernadas <strong>paralelas à corrente (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
+                    } else {
+                        calculatedHeading = Math.round(getLongestAxisBearing(areaPolygonCoords));
+                        diagHTML = `<strong class="text-cyan-400">Corrente Fraca:</strong> Corrente ≤ 0,25 m/s (dir. ${String(Math.round(currDir)).padStart(3, '0')}°). Pernadas no <strong>eixo maior da área (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
+                    }
+                } else {
+                    if ((windKn >= 15 && angleDiff <= 45) || combSpeed > 0.25) {
+                        calculatedHeading = Math.round(combDir);
+                        diagHTML = `<strong class="text-amber-400">Regra Embarcação (Deriva Comb.):</strong> Corrente + 3% vento (${(windMs * 0.03).toFixed(2)} m/s) = <strong>${combSpeed.toFixed(2)} m/s</strong>. Pernadas <strong>paralelas à deriva (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
+                    } else {
+                        calculatedHeading = Math.round(getLongestAxisBearing(areaPolygonCoords));
+                        diagHTML = `<strong class="text-cyan-400">Deriva Baixa:</strong> Pernadas orientadas no <strong>eixo maior da área (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
+                    }
+                }
+            }
+
+            document.getElementById('ruleDiagnostic').innerHTML = diagHTML;
+            document.getElementById('statDrift').textContent = `${combSpeed.toFixed(2)} m/s (${String(Math.round(combDir)).padStart(3, '0')}°)`;
+            document.getElementById('statHeading').textContent = `${String(calculatedHeading).padStart(3, '0')}°`;
+
+            // 4. Gerar Padrão Geométrico em Linhas Paralelas dentro do Polígono (preserva rota editada manualmente)
+            if (!isRouteManuallyEdited) {
+                generateParallelPattern(areaPolygonCoords, spacingNm, calculatedHeading);
+            } else {
+                updateRouteMetricsFromCoords();
+            }
+            drawVectors(getCentroid(areaPolygonCoords), currSpeed, currDir, windKn, windDir);
+
+            // 5. Atualizar Estatísticas
+            updateRouteMetricsFromCoords();
+            updateEditModeUI();
+        }
+
+        function generateParallelPattern(polyLatLon, spacingNm, headingDeg) {
+            const origin = getCentroid(polyLatLon);
+            const spacingM = spacingNm * NM_TO_M;
+
+            const marginToggle = document.getElementById('coastMarginToggle');
+            const marginInput = document.getElementById('coastMarginM');
+            const marginM = (marginToggle && marginToggle.checked) ? Math.max(0, parseFloat(marginInput?.value) || 0) : 0;
+
+            const marginInfo = document.getElementById('coastMarginInfo');
+            if (marginInfo) {
+                marginInfo.textContent = marginM > 0
+                    ? `Recuo interno ativo: ${marginM} m das bordas do KML.`
+                    : 'Recuo interno desativado (0 m).';
+            }
+
+            // Converter polígono para plano local XY (metros)
+            const polyXY = polyLatLon.map(p => latLonToXY(p[0], p[1], origin));
+
+            // Rotacionar polígono para que o rumo das pernadas fique alinhado ao eixo Y
+            const rotRad = toRad(headingDeg);
+            const cosR = Math.cos(rotRad);
+            const sinR = Math.sin(rotRad);
+            const rotPoly = polyXY.map(p => ({
+                x: p.x * cosR - p.y * sinR,
+                y: p.x * sinR + p.y * cosR
+            }));
+
+            let minX = Infinity, maxX = -Infinity;
+            rotPoly.forEach(p => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; });
+
+            const trackXY = [];
+            let legs = 0;
+            let direction = 1; // Alterna ida e volta
+
+            const startX = minX + Math.max(spacingM / 2, marginM);
+            const endX = maxX - Math.max(spacingM / 4, marginM);
+
+            for (let x = startX; x <= endX; x += spacingM) {
+                const intersectionsY = [];
+                for (let i = 0; i < rotPoly.length; i++) {
+                    const p1 = rotPoly[i];
+                    const p2 = rotPoly[(i + 1) % rotPoly.length];
+                    if ((p1.x <= x && p2.x > x) || (p2.x <= x && p1.x > x)) {
+                        const t = (x - p1.x) / (p2.x - p1.x);
+                        intersectionsY.push(p1.y + t * (p2.y - p1.y));
+                    }
+                }
+                if (intersectionsY.length >= 2) {
+                    intersectionsY.sort((a, b) => a - b);
+                    const yMin = intersectionsY[0] + marginM;
+                    const yMax = intersectionsY[intersectionsY.length - 1] - marginM;
+                    if (yMax > yMin) {
+                        const yStart = direction === 1 ? yMin : yMax;
+                        const yEnd = direction === 1 ? yMax : yMin;
+                        trackXY.push({ x, y: yStart });
+                        trackXY.push({ x, y: yEnd });
+                        direction *= -1;
+                        legs++;
+                    }
+                }
+            }
+
+            // Desrotacionar de volta para Lat/Lon
+            searchPatternCoords = trackXY.map(p => {
+                const origX = p.x * cosR + p.y * sinR;
+                const origY = -p.x * sinR + p.y * cosR;
+                return xyToLatLon(origX, origY, origin);
+            });
+
+            searchLegsCount = legs;
+            baseWaypointsCount = searchPatternCoords.length;
+            updateRouteMetricsFromCoords();
+
+            // Desenhar no Mapa
+            patternLayerGroup.clearLayers();
+            markersLayer.clearLayers();
+
+            if (searchPatternCoords.length >= 2) {
+                patternLayer = L.polyline(searchPatternCoords, {
+                    color: '#34d399',
+                    weight: 3,
+                    opacity: 0.95
+                }).addTo(patternLayerGroup);
+
+                redrawPatternEndpoints();
+                if (isRouteEditMode) renderEditHandles();
+            }
+        }
+
+        // ============================================================
+        // EXPORTAÇÃO .GPX (Compatível com Chartplotters / OpenCPN)
+        // ============================================================
+        function exportGPX() {
+            if (!areaPolygonCoords.length || !searchPatternCoords.length) {
+                showToast('Carregue uma área e gere o padrão antes de exportar.');
+                return;
+            }
+            const now = new Date().toISOString();
+            let gpx = `<?xml version="1.0" encoding="UTF-8"?>\n`;
+            gpx += `<gpx version="1.1" creator="Planejador SAR CBMSC/GBS" xmlns="http://www.topografix.com/GPX/1/1">\n`;
+            gpx += `  <metadata><name>SAR Busca em Linhas Paralelas</name><time>${now}</time></metadata>\n`;
+
+            // Waypoint CSP
+            const csp = searchPatternCoords[0];
+            gpx += `  <wpt lat="${csp[0].toFixed(6)}" lon="${csp[1].toFixed(6)}">\n`;
+            gpx += `    <name>CSP - Inicio Busca</name><desc>Commence Search Point</desc><sym>Flag, Green</sym>\n  </wpt>\n`;
+
+            // Waypoint Fim
+            const end = searchPatternCoords[searchPatternCoords.length - 1];
+            gpx += `  <wpt lat="${end[0].toFixed(6)}" lon="${end[1].toFixed(6)}">\n`;
+            gpx += `    <name>Fim da Busca</name><sym>Flag, Red</sym>\n  </wpt>\n`;
+
+            // Rota com todos os waypoints na ordem (<rtept>)
+            gpx += `  <rte><name>Rota SAR (${String(calculatedHeading).padStart(3,'0')} deg)</name>\n`;
+            searchPatternCoords.forEach((pt, idx) => {
+                const wpName = idx === 0 ? 'CSP' : (idx === searchPatternCoords.length - 1 ? 'FIM' : `WP${idx}`);
+                gpx += `    <rtept lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"><name>${wpName}</name></rtept>\n`;
+            });
+            gpx += `  </rte>\n`;
+
+            // Track do Padrão de Busca
+            gpx += `  <trk><name>Padrao SAR (${String(calculatedHeading).padStart(3,'0')} deg)</name><trkseg>\n`;
+            searchPatternCoords.forEach(pt => {
+                gpx += `      <trkpt lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"></trkpt>\n`;
+            });
+            gpx += `  </trkseg></trk>\n`;
+
+            // Track da Área de Busca (fechada)
+            gpx += `  <trk><name>Area de Busca MOHID</name><trkseg>\n`;
+            areaPolygonCoords.forEach(pt => {
+                gpx += `      <trkpt lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"></trkpt>\n`;
+            });
+            const f = areaPolygonCoords[0];
+            gpx += `      <trkpt lat="${f[0].toFixed(6)}" lon="${f[1].toFixed(6)}"></trkpt>\n`;
+            gpx += `  </trkseg></trk>\n</gpx>`;
+
+            const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `SAR_Busca_${new Date().toISOString().slice(0,10)}.gpx`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Arquivo .GPX exportado com sucesso!');
+        }
+
+        // ============================================================
+        // FUNÇÕES MATEMÁTICAS E GEODÉSICAS
+        // ============================================================
+        function toRad(deg) { return deg * Math.PI / 180; }
+        function toDeg(rad) { return rad * 180 / Math.PI; }
+
+        function getAngularDiff(a, b) {
+            let d = Math.abs(a - b) % 360;
+            return d > 180 ? 360 - d : d;
+        }
+
+        function getCentroid(coords) {
+            let lat = 0, lon = 0;
+            coords.forEach(c => { lat += c[0]; lon += c[1]; });
+            return [lat / coords.length, lon / coords.length];
+        }
+
+        function latLonToXY(lat, lon, origin) {
+            const x = toRad(lon - origin[1]) * EARTH_RADIUS_M * Math.cos(toRad(origin[0]));
+            const y = toRad(lat - origin[0]) * EARTH_RADIUS_M;
+            return { x, y };
+        }
+
+        function xyToLatLon(x, y, origin) {
+            const lat = origin[0] + toDeg(y / EARTH_RADIUS_M);
+            const lon = origin[1] + toDeg(x / (EARTH_RADIUS_M * Math.cos(toRad(origin[0]))));
+            return [lat, lon];
+        }
+
+        function haversineNm(p1, p2) {
+            const dLat = toRad(p2[0] - p1[0]);
+            const dLon = toRad(p2[1] - p1[1]);
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(p1[0])) * Math.cos(toRad(p2[0])) * Math.sin(dLon / 2) ** 2;
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return (EARTH_RADIUS_M * c) / NM_TO_M;
+        }
+
+        function destinationPoint(lat, lon, brngDeg, distM) {
+            const brng = toRad(brngDeg);
+            const d = distM / EARTH_RADIUS_M;
+            const lat1 = toRad(lat), lon1 = toRad(lon);
+            const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng));
+            const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+            return [toDeg(lat2), toDeg(lon2)];
+        }
+
+        function getLongestAxisBearing(coords) {
+            let maxD = 0, bestBrng = 0;
+            for (let i = 0; i < coords.length; i++) {
+                const p1 = coords[i];
+                const p2 = coords[(i + 1) % coords.length];
+                const d = haversineNm(p1, p2);
+                if (d > maxD) {
+                    maxD = d;
+                    const y = Math.sin(toRad(p2[1] - p1[1])) * Math.cos(toRad(p2[0]));
+                    const x = Math.cos(toRad(p1[0])) * Math.sin(toRad(p2[0])) - Math.sin(toRad(p1[0])) * Math.cos(toRad(p2[0])) * Math.cos(toRad(p2[1] - p1[1]));
+                    bestBrng = (toDeg(Math.atan2(y, x)) + 360) % 360;
+                }
+            }
+            return bestBrng;
+        }
+    </script>
+</body>
+</html>
