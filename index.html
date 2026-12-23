@@ -1405,41 +1405,41 @@
 
             // 2. Cálculo Vetorial de Deriva (Corrente + 3% do Vento)
             const cRad = toRad(currDir);
-            const wRad = toRad(windDir);
-            const cx = currSpeed * Math.sin(cRad);
-            const cy = currSpeed * Math.cos(cRad);
-            const wx3 = (windMs * 0.03) * Math.sin(wRad);
-            const wy3 = (windMs * 0.03) * Math.cos(wRad);
+            // 3. Regra Automática de Orientação das Pernadas (IAMSAR Vol. II / JP 3-50.1 §320)
+            // Razão de deriva: (v * l) / (V * S), onde v = deriva em nós, l = comprimento no eixo da deriva (mn),
+            // V = velocidade de busca (nós), S = espaçamento (mn).
+            const driftKn = combSpeed / KNOTS_TO_MS;
+            const originDrift = getCentroid(areaPolygonCoords);
+            const polyXYDrift = areaPolygonCoords.map(p => latLonToXY(p[0], p[1], originDrift));
+            const driftRotRad = toRad(combDir);
+            const dCos = Math.cos(driftRotRad);
+            const dSin = Math.sin(driftRotRad);
+            let minYDrift = Infinity, maxYDrift = -Infinity;
+            polyXYDrift.forEach(p => {
+                const yAlong = p.x * dSin + p.y * dCos;
+                if (yAlong < minYDrift) minYDrift = yAlong;
+                if (yAlong > maxYDrift) maxYDrift = yAlong;
+            });
+            const areaLenAlongDriftNm = Math.max(0.1, (maxYDrift - minYDrift) / NM_TO_M);
+            const driftRatio = (driftKn * areaLenAlongDriftNm) / Math.max(0.01, searchSpdKn * spacingNm);
+            const corrAngleDeg = toDeg(Math.atan2(driftKn, Math.max(0.1, searchSpdKn)));
 
-            const combX = cx + wx3;
-            const combY = cy + wy3;
-            const combSpeed = Math.hypot(combX, combY);
-            const combDir = (toDeg(Math.atan2(combX, combY)) + 360) % 360;
-
-            const angleDiff = getAngularDiff(currDir, windDir);
-
-            // 3. Regra Automática de Orientação das Pernadas
             let diagHTML = '';
             if (headingMode === 'manual') {
                 calculatedHeading = parseFloat(document.getElementById('manualHeading').value) || 0;
-                diagHTML = `<strong class="text-amber-400">Modo Manual:</strong> Pernadas fixadas em <strong>${String(calculatedHeading).padStart(3, '0')}°</strong>.`;
+                const crossDiff = getAngularDiff(calculatedHeading, combDir);
+                const isCrossingDrift = crossDiff > 25 && crossDiff < 155;
+                diagHTML = `<strong class="text-amber-400">Modo Manual:</strong> Pernadas fixadas em <strong>${String(calculatedHeading).padStart(3, '0')}°</strong>. Razão de deriva: <strong>${driftRatio.toFixed(2)}</strong>.`;
+                if (driftRatio > 0.1 && isCrossingDrift) {
+                    diagHTML += `<br><span class="text-amber-300">⚠ Cruzando deriva (&gt; 0,10): correção sugerida <strong>±${corrAngleDeg.toFixed(1)}°</strong> (contra a deriva ${String(Math.round(combDir)).padStart(3, '0')}°).</span>`;
+                }
             } else {
-                if (targetKey === 'piw') {
-                    if (currSpeed > 0.25) {
-                        calculatedHeading = Math.round(currDir);
-                        diagHTML = `<strong class="text-emerald-400">Regra PIW Ativada:</strong> Corrente (${currSpeed.toFixed(2)} m/s) &gt; 0,25 m/s. Pernadas <strong>paralelas à corrente (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
-                    } else {
-                        calculatedHeading = Math.round(getLongestAxisBearing(areaPolygonCoords));
-                        diagHTML = `<strong class="text-cyan-400">Corrente Fraca:</strong> Corrente ≤ 0,25 m/s (dir. ${String(Math.round(currDir)).padStart(3, '0')}°). Pernadas no <strong>eixo maior da área (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
-                    }
+                if (driftRatio > 0.1) {
+                    calculatedHeading = Math.round(combDir);
+                    diagHTML = `<strong class="text-emerald-400">Deriva Relevante (Razão ${driftRatio.toFixed(2)} &gt; 0,10):</strong> Deriva combinada <strong>${combSpeed.toFixed(2)} m/s</strong> (${driftKn.toFixed(2)} nós). Pernadas <strong>paralelas à deriva (${String(calculatedHeading).padStart(3, '0')}°)</strong> — JP 3-50.1 / IAMSAR.`;
                 } else {
-                    if ((windKn >= 15 && angleDiff <= 45) || combSpeed > 0.25) {
-                        calculatedHeading = Math.round(combDir);
-                        diagHTML = `<strong class="text-amber-400">Regra Embarcação (Deriva Comb.):</strong> Corrente + 3% vento (${(windMs * 0.03).toFixed(2)} m/s) = <strong>${combSpeed.toFixed(2)} m/s</strong>. Pernadas <strong>paralelas à deriva (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
-                    } else {
-                        calculatedHeading = Math.round(getLongestAxisBearing(areaPolygonCoords));
-                        diagHTML = `<strong class="text-cyan-400">Deriva Baixa:</strong> Pernadas orientadas no <strong>eixo maior da área (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
-                    }
+                    calculatedHeading = Math.round(getLongestAxisBearing(areaPolygonCoords));
+                    diagHTML = `<strong class="text-cyan-400">Deriva Baixa (Razão ${driftRatio.toFixed(2)} ≤ 0,10):</strong> Compensação não exigida. Pernadas no <strong>eixo maior da área (${String(calculatedHeading).padStart(3, '0')}°)</strong>.`;
                 }
             }
 
