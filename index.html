@@ -1396,6 +1396,7 @@
 
         function recalculateSAR() {
             if (!areaPolygonCoords.length) return;
+            try {
 
             const currSpeed = parseFloat(document.getElementById('currentSpeed').value) || 0;
             const currDir = parseFloat(document.getElementById('currentDir').value) || 0;
@@ -1493,173 +1494,9 @@
             // 5. Atualizar Estatísticas
             updateRouteMetricsFromCoords();
             updateEditModeUI();
-        }
-
-        function generateParallelPattern(polyLatLon, spacingNm, headingDeg) {
-            const origin = getCentroid(polyLatLon);
-            const spacingM = spacingNm * NM_TO_M;
-
-            const marginToggle = document.getElementById('coastMarginToggle');
-            const marginInput = document.getElementById('coastMarginM');
-            const marginM = (marginToggle && marginToggle.checked) ? Math.max(0, parseFloat(marginInput?.value) || 0) : 0;
-
-            const marginInfo = document.getElementById('coastMarginInfo');
-            if (marginInfo) {
-                marginInfo.textContent = marginM > 0
-                    ? `Recuo interno ativo: ${marginM} m das bordas do KML.`
-                    : 'Recuo interno desativado (0 m).';
-            }
-
-            // Converter polígono para plano local XY (metros)
-            const polyXY = polyLatLon.map(p => latLonToXY(p[0], p[1], origin));
-
-            // Rotacionar polígono para que o rumo das pernadas fique alinhado ao eixo Y
-            const rotRad = toRad(headingDeg);
-            const cosR = Math.cos(rotRad);
-            const sinR = Math.sin(rotRad);
-            const rotPoly = polyXY.map(p => ({
-                x: p.x * cosR - p.y * sinR,
-                y: p.x * sinR + p.y * cosR
-            }));
-
-            let minX = Infinity, maxX = -Infinity;
-            rotPoly.forEach(p => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; });
-
-            const totalWidth = maxX - minX;
-            const sliceWidth = totalWidth / subareaCount;
-            const activeSliceMinX = minX + selectedSubareaIndex * sliceWidth;
-            const activeSliceMaxX = (selectedSubareaIndex === subareaCount - 1) ? maxX : activeSliceMinX + sliceWidth;
-
-            // Calcular área total do polígono e área aproximada de cada subárea (em m²)
-            totalAreaSqM = computePolygonAreaSqM(rotPoly);
-            subareaAreasSqM = [];
-            for (let s = 0; s < subareaCount; s++) {
-                const sMinX = minX + s * sliceWidth;
-                const sMaxX = (s === subareaCount - 1) ? maxX : sMinX + sliceWidth;
-                subareaAreasSqM.push(computeSliceAreaSqM(rotPoly, sMinX, sMaxX));
-            }
-            updateSubareaUI();
-
-            // Desenhar divisórias e rótulos das subáreas no mapa
-            subareasLayerGroup.clearLayers();
-            if (subareaCount > 1 && totalWidth > 0) {
-                const subColors = ['#f59e0b', '#06b6d4', '#a855f7', '#ec4899'];
-                for (let s = 0; s < subareaCount; s++) {
-                    const sMinX = minX + s * sliceWidth;
-                    const sMaxX = (s === subareaCount - 1) ? maxX : sMinX + sliceWidth;
-                    const isSelected = s === selectedSubareaIndex;
-
-                    // Linha divisória à direita de cada subárea (exceto a última)
-                    if (s < subareaCount - 1) {
-                        const divX = sMaxX;
-                        const divYs = [];
-                        for (let i = 0; i < rotPoly.length; i++) {
-                            const p1 = rotPoly[i];
-                            const p2 = rotPoly[(i + 1) % rotPoly.length];
-                            if ((p1.x <= divX && p2.x > divX) || (p2.x <= divX && p1.x > divX)) {
-                                const t = (divX - p1.x) / (p2.x - p1.x);
-                                divYs.push(p1.y + t * (p2.y - p1.y));
-                            }
-                        }
-                        if (divYs.length >= 2) {
-                            divYs.sort((a, b) => a - b);
-                            const pStart = xyToLatLon(divX * cosR + divYs[0] * sinR, -divX * sinR + divYs[0] * cosR, origin);
-                            const pEnd = xyToLatLon(divX * cosR + divYs[divYs.length - 1] * sinR, -divX * sinR + divYs[divYs.length - 1] * cosR, origin);
-                            L.polyline([pStart, pEnd], {
-                                color: '#f59e0b',
-                                weight: 2,
-                                dashArray: '6,6',
-                                opacity: 0.9
-                            }).addTo(subareasLayerGroup);
-                        }
-                    }
-
-                    // Rótulo central clicável da subárea
-                    const midX = (sMinX + sMaxX) / 2;
-                    const midYs = [];
-                    for (let i = 0; i < rotPoly.length; i++) {
-                        const p1 = rotPoly[i];
-                        const p2 = rotPoly[(i + 1) % rotPoly.length];
-                        if ((p1.x <= midX && p2.x > midX) || (p2.x <= midX && p1.x > midX)) {
-                            const t = (midX - p1.x) / (p2.x - p1.x);
-                            midYs.push(p1.y + t * (p2.y - p1.y));
-                        }
-                    }
-                    if (midYs.length >= 2) {
-                        midYs.sort((a, b) => a - b);
-                        const midY = (midYs[0] + midYs[midYs.length - 1]) / 2;
-                        const labelLatLon = xyToLatLon(midX * cosR + midY * sinR, -midX * sinR + midY * cosR, origin);
-                        const color = subColors[s % subColors.length];
-                        const areaShort = subareaAreasSqM[s] > 0 ? formatArea(subareaAreasSqM[s]) : '';
-                        const labelIcon = L.divIcon({
-                            className: 'subarea-label-icon',
-                            html: `<div style="padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:800;font-family:monospace;white-space:nowrap;border:2px solid ${isSelected ? '#ffffff' : color};background:${isSelected ? color : 'rgba(15,23,42,0.92)'};color:${isSelected ? '#0f172a' : '#f8fafc'};box-shadow:0 2px 10px rgba(0,0,0,0.6);cursor:pointer;">A${s + 1} · ${areaShort}</div>`,
-                            iconSize: [96, 22],
-                            iconAnchor: [48, 11]
-                        });
-                        L.marker(labelLatLon, { icon: labelIcon, zIndexOffset: 500 })
-                            .on('click', () => selectSubarea(s))
-                            .addTo(subareasLayerGroup);
-                    }
-                }
-            }
-
-            const trackXY = [];
-            let legs = 0;
-            let direction = 1; // Alterna ida e volta
-
-            const startX = activeSliceMinX + Math.max(spacingM / 2, marginM);
-            const endX = activeSliceMaxX - Math.max(spacingM / 4, marginM);
-
-            for (let x = startX; x <= endX; x += spacingM) {
-                const intersectionsY = [];
-                for (let i = 0; i < rotPoly.length; i++) {
-                    const p1 = rotPoly[i];
-                    const p2 = rotPoly[(i + 1) % rotPoly.length];
-                    if ((p1.x <= x && p2.x > x) || (p2.x <= x && p1.x > x)) {
-                        const t = (x - p1.x) / (p2.x - p1.x);
-                        intersectionsY.push(p1.y + t * (p2.y - p1.y));
-                    }
-                }
-                if (intersectionsY.length >= 2) {
-                    intersectionsY.sort((a, b) => a - b);
-                    const yMin = intersectionsY[0] + marginM;
-                    const yMax = intersectionsY[intersectionsY.length - 1] - marginM;
-                    if (yMax > yMin) {
-                        const yStart = direction === 1 ? yMin : yMax;
-                        const yEnd = direction === 1 ? yMax : yMin;
-                        trackXY.push({ x, y: yStart });
-                        trackXY.push({ x, y: yEnd });
-                        direction *= -1;
-                        legs++;
-                    }
-                }
-            }
-
-            // Desrotacionar de volta para Lat/Lon
-            searchPatternCoords = trackXY.map(p => {
-                const origX = p.x * cosR + p.y * sinR;
-                const origY = -p.x * sinR + p.y * cosR;
-                return xyToLatLon(origX, origY, origin);
-            });
-
-            searchLegsCount = legs;
-            baseWaypointsCount = searchPatternCoords.length;
-            updateRouteMetricsFromCoords();
-
-            // Desenhar no Mapa
-            patternLayerGroup.clearLayers();
-            markersLayer.clearLayers();
-
-            if (searchPatternCoords.length >= 2) {
-                patternLayer = L.polyline(searchPatternCoords, {
-                    color: '#34d399',
-                    weight: 3,
-                    opacity: 0.95
-                }).addTo(patternLayerGroup);
-
-                redrawPatternEndpoints();
-                if (isRouteEditMode) renderEditHandles();
+            } catch (err) {
+                console.error('Erro em recalculateSAR:', err);
+                showToast('Erro ao calcular padrão: ' + err.message, 6000);
             }
         }
 
@@ -1751,38 +1588,211 @@
             return [lat, lon];
         }
 
-        function computePolygonAreaSqM(pts) {
+        function computePolygonAreaSqM(polyXY) {
+            if (!polyXY || polyXY.length < 3) return 0;
             let sum = 0;
-            for (let i = 0; i < pts.length; i++) {
-                const p1 = pts[i];
-                const p2 = pts[(i + 1) % pts.length];
-                sum += p1.x * p2.y - p2.x * p1.y;
+            for (let i = 0; i < polyXY.length; i++) {
+                const p1 = polyXY[i];
+                const p2 = polyXY[(i + 1) % polyXY.length];
+                sum += (p1.x * p2.y - p2.x * p1.y);
             }
             return Math.abs(sum) / 2;
         }
 
         function computeSliceAreaSqM(rotPoly, xMin, xMax) {
-            const steps = 60;
-            const dx = (xMax - xMin) / steps;
+            const samples = 24;
+            const dx = (xMax - xMin) / samples;
             if (dx <= 0) return 0;
             let area = 0;
-            for (let i = 0; i < steps; i++) {
-                const x = xMin + (i + 0.5) * dx;
+            for (let s = 0; s < samples; s++) {
+                const x = xMin + (s + 0.5) * dx;
                 const ys = [];
-                for (let j = 0; j < rotPoly.length; j++) {
-                    const p1 = rotPoly[j];
-                    const p2 = rotPoly[(j + 1) % rotPoly.length];
+                for (let i = 0; i < rotPoly.length; i++) {
+                    const p1 = rotPoly[i];
+                    const p2 = rotPoly[(i + 1) % rotPoly.length];
                     if ((p1.x <= x && p2.x > x) || (p2.x <= x && p1.x > x)) {
                         const t = (x - p1.x) / (p2.x - p1.x);
                         ys.push(p1.y + t * (p2.y - p1.y));
                     }
                 }
-                ys.sort((a, b) => a - b);
-                for (let k = 0; k + 1 < ys.length; k += 2) {
-                    area += (ys[k + 1] - ys[k]) * dx;
+                if (ys.length >= 2) {
+                    ys.sort((a, b) => a - b);
+                    area += (ys[ys.length - 1] - ys[0]) * dx;
                 }
             }
             return area;
+        }
+
+        function generateParallelPattern(polyCoords, spacingNm, headingDeg) {
+            patternLayerGroup.clearLayers();
+            subareasLayerGroup.clearLayers();
+            markersLayer.clearLayers();
+            editHandlesLayer.clearLayers();
+
+            if (!polyCoords || polyCoords.length < 3) return;
+
+            const origin = getCentroid(polyCoords);
+            const polyXY = polyCoords.map(p => latLonToXY(p[0], p[1], origin));
+            const rotRad = toRad(headingDeg);
+            const cosR = Math.cos(rotRad);
+            const sinR = Math.sin(rotRad);
+
+            // Rotaciona o polígono para que as pernadas fiquem alinhadas ao eixo Y
+            const rotPoly = polyXY.map(p => ({
+                x: p.x * cosR - p.y * sinR,
+                y: p.x * sinR + p.y * cosR
+            }));
+
+            let minX = Infinity, maxX = -Infinity;
+            rotPoly.forEach(p => {
+                if (p.x < minX) minX = p.x;
+                if (p.x > maxX) maxX = p.x;
+            });
+
+            const totalWidth = maxX - minX;
+            if (totalWidth <= 0) return;
+
+            totalAreaSqM = computePolygonAreaSqM(polyXY);
+            subareaAreasSqM = [];
+            subareaBounds = [];
+
+            const sliceWidth = totalWidth / subareaCount;
+            for (let i = 0; i < subareaCount; i++) {
+                const sMin = minX + i * sliceWidth;
+                const sMax = sMin + sliceWidth;
+                subareaBounds.push({ index: i, xMin: sMin, xMax: sMax });
+                subareaAreasSqM.push(computeSliceAreaSqM(rotPoly, sMin, sMax));
+
+                // Desenha divisórias e rótulos das subáreas quando subareaCount > 1
+                if (subareaCount > 1) {
+                    const midX = (sMin + sMax) / 2;
+                    const ys = [];
+                    for (let k = 0; k < rotPoly.length; k++) {
+                        const p1 = rotPoly[k];
+                        const p2 = rotPoly[(k + 1) % rotPoly.length];
+                        if ((p1.x <= midX && p2.x > midX) || (p2.x <= midX && p1.x > midX)) {
+                            const t = (midX - p1.x) / (p2.x - p1.x);
+                            ys.push(p1.y + t * (p2.y - p1.y));
+                        }
+                    }
+                    if (ys.length >= 2) {
+                        ys.sort((a, b) => a - b);
+                        const midY = (ys[0] + ys[ys.length - 1]) / 2;
+                        const rx = midX * cosR + midY * sinR;
+                        const ry = -midX * sinR + midY * cosR;
+                        const labelLatLng = xyToLatLon(rx, ry, origin);
+                        const isActive = i === selectedSubareaIndex;
+                        const lblIcon = L.divIcon({
+                            className: 'subarea-label',
+                            html: `<div style="padding:2px 6px;border-radius:9999px;font-size:10px;font-weight:800;white-space:nowrap;border:1.5px solid ${isActive ? '#ffffff' : '#06b6d4'};background:${isActive ? '#f59e0b' : 'rgba(15,23,42,0.9)'};color:${isActive ? '#0f172a' : '#f8fafc'};cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.6);">A${i + 1} · ${formatArea(subareaAreasSqM[i])}</div>`,
+                            iconSize: [0, 0],
+                            iconAnchor: [0, 0]
+                        });
+                        const m = L.marker(labelLatLng, { icon: lblIcon }).addTo(subareasLayerGroup);
+                        m.on('click', () => selectSubarea(i));
+                    }
+
+                    if (i > 0) {
+                        const divX = sMin;
+                        const dys = [];
+                        for (let k = 0; k < rotPoly.length; k++) {
+                            const p1 = rotPoly[k];
+                            const p2 = rotPoly[(k + 1) % rotPoly.length];
+                            if ((p1.x <= divX && p2.x > divX) || (p2.x <= divX && p1.x > divX)) {
+                                const t = (divX - p1.x) / (p2.x - p1.x);
+                                dys.push(p1.y + t * (p2.y - p1.y));
+                            }
+                        }
+                        if (dys.length >= 2) {
+                            dys.sort((a, b) => a - b);
+                            const pA = xyToLatLon(divX * cosR + dys[0] * sinR, -divX * sinR + dys[0] * cosR, origin);
+                            const pB = xyToLatLon(divX * cosR + dys[dys.length - 1] * sinR, -divX * sinR + dys[dys.length - 1] * cosR, origin);
+                            L.polyline([pA, pB], { color: '#f59e0b', weight: 2, dashArray: '6,6', opacity: 0.85 }).addTo(subareasLayerGroup);
+                        }
+                    }
+                }
+            }
+
+            updateSubareaUI();
+
+            const activeSlice = subareaBounds[selectedSubareaIndex] || { xMin: minX, xMax: maxX };
+            const activeSliceMinX = activeSlice.xMin;
+            const activeSliceMaxX = activeSlice.xMax;
+
+            const spacingM = Math.max(20, (parseFloat(spacingNm) || 0.1) * NM_TO_M);
+            const marginToggle = document.getElementById('coastMarginToggle');
+            const marginInput = document.getElementById('coastMarginM');
+            const marginM = (marginToggle && marginToggle.checked) ? Math.max(0, parseFloat(marginInput?.value) || 0) : 0;
+
+            const marginInfo = document.getElementById('coastMarginInfo');
+            if (marginInfo) {
+                marginInfo.textContent = marginM > 0
+                    ? `Recuo interno ativo: ${marginM} m das bordas do KML.`
+                    : 'Recuo interno desativado (0 m).';
+            }
+
+            const startX = activeSliceMinX + Math.max(spacingM / 2, marginM);
+            const endX = activeSliceMaxX - Math.max(spacingM / 4, marginM);
+
+            const effectiveXs = [];
+            if (startX <= endX) {
+                for (let x = startX; x <= endX; x += spacingM) effectiveXs.push(x);
+            } else if (activeSliceMaxX > activeSliceMinX) {
+                effectiveXs.push((activeSliceMinX + activeSliceMaxX) / 2);
+            }
+
+            const trackXY = [];
+            let direction = 1;
+            let legs = 0;
+
+            for (const x of effectiveXs) {
+                const intersectionsY = [];
+                for (let i = 0; i < rotPoly.length; i++) {
+                    const p1 = rotPoly[i];
+                    const p2 = rotPoly[(i + 1) % rotPoly.length];
+                    if ((p1.x <= x && p2.x > x) || (p2.x <= x && p1.x > x)) {
+                        const t = (x - p1.x) / (p2.x - p1.x);
+                        intersectionsY.push(p1.y + t * (p2.y - p1.y));
+                    }
+                }
+                if (intersectionsY.length >= 2) {
+                    intersectionsY.sort((a, b) => a - b);
+                    let yMin = intersectionsY[0] + marginM;
+                    let yMax = intersectionsY[intersectionsY.length - 1] - marginM;
+                    if (yMax <= yMin) {
+                        yMin = intersectionsY[0];
+                        yMax = intersectionsY[intersectionsY.length - 1];
+                    }
+                    if (yMax > yMin) {
+                        const yStart = direction === 1 ? yMin : yMax;
+                        const yEnd = direction === 1 ? yMax : yMin;
+                        trackXY.push({ x, y: yStart });
+                        trackXY.push({ x, y: yEnd });
+                        direction *= -1;
+                        legs++;
+                    }
+                }
+            }
+
+            searchPatternCoords = trackXY.map(p => {
+                const rx = p.x * cosR + p.y * sinR;
+                const ry = -p.x * sinR + p.y * cosR;
+                return xyToLatLon(rx, ry, origin);
+            });
+            searchLegsCount = legs;
+            baseWaypointsCount = searchPatternCoords.length;
+
+            if (searchPatternCoords.length >= 2) {
+                patternLayer = L.polyline(searchPatternCoords, {
+                    color: '#34d399',
+                    weight: 3,
+                    opacity: 0.95
+                }).addTo(patternLayerGroup);
+                redrawPatternEndpoints();
+                if (isRouteEditMode) renderEditHandles();
+            } else {
+                showToast('Nenhuma pernada pôde ser gerada nesta área. Tente reduzir a margem da costa ou o espaçamento.', 5000);
+            }
         }
 
         function formatArea(sqM) {
