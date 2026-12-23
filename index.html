@@ -74,9 +74,17 @@
         .csp-marker-icon {
             animation: sarPulse 2s infinite;
         }
+        /* Suporte a viewport dinâmica no mobile (evita corte por barra do navegador) */
+        .app-height {
+            height: 100vh;
+            height: 100dvh;
+        }
+        .pb-safe {
+            padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+        }
     </style>
 </head>
-<body class="bg-slate-950 text-slate-100 font-sans flex flex-col h-screen overflow-hidden selection:bg-amber-500 selection:text-slate-950">
+<body class="bg-slate-950 text-slate-100 font-sans flex flex-col app-height overflow-hidden selection:bg-amber-500 selection:text-slate-950">
 
     <!-- TOP NAVIGATION BAR -->
     <header class="h-14 bg-slate-900 border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between shrink-0 z-30 shadow-lg">
@@ -106,17 +114,18 @@
             </button>
 
             <!-- Mobile Sidebar Toggle -->
-            <button onclick="toggleSidebar()" class="lg:hidden p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200">
-                <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+            <button id="btnTogglePanelMobile" onclick="toggleSidebar()" class="lg:hidden px-2 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-1 text-[11px] font-bold" title="Mostrar ou ocultar painel de configurações">
+                <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">Painel</span>
             </button>
         </div>
     </header>
 
     <!-- MAIN CONTENT LAYOUT -->
-    <div class="flex-1 flex relative overflow-hidden">
+    <div class="flex-1 flex flex-col-reverse lg:flex-row relative overflow-hidden min-h-0">
 
-        <!-- LEFT CONTROL SIDEBAR -->
-        <aside id="sidebar" class="w-full sm:w-96 lg:w-[400px] bg-slate-900/95 backdrop-blur-md border-r border-slate-800 flex flex-col z-20 absolute lg:relative inset-y-0 left-0 transform transition-transform duration-300 ease-in-out overflow-hidden shadow-2xl lg:shadow-none">
+        <!-- LEFT CONTROL SIDEBAR (no celular em pé fica embaixo do mapa) -->
+        <aside id="sidebar" class="w-full h-[55%] lg:h-full lg:w-[400px] bg-slate-900/95 backdrop-blur-md border-t lg:border-t-0 lg:border-r border-slate-800 flex flex-col z-20 relative shrink-0 transition-all duration-300 ease-in-out overflow-hidden shadow-2xl lg:shadow-none">
             
             <!-- Scrollable Controls -->
             <div class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
@@ -137,57 +146,73 @@
                         <p class="text-xs font-medium text-slate-300">Arraste seu arquivo <span class="text-cyan-400">.KML</span></p>
                         <p class="text-[10px] text-slate-500">ou clique para selecionar o arquivo</p>
                     </div>
+
+                    <!-- Divisão Automática em Subáreas -->
+                    <div id="subareaControl" class="hidden bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Dividir em subáreas</span>
+                            <div class="flex items-center gap-1">
+                                <input type="number" id="subareaCountInput" min="1" max="50" step="1" value="1" onchange="setSubareaCount(parseInt(this.value, 10) || 1)" class="w-12 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-center text-[11px] font-mono font-bold text-cyan-300 focus:border-cyan-500 focus:outline-none">
+                                <button type="button" onclick="autoSplitByAutonomy()" class="px-2 py-0.5 text-[10px] font-bold rounded bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-orange-300 cursor-pointer" title="Calcular automaticamente o número mínimo de subáreas para caber no tanque com reserva">Auto</button>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-1" id="subareaCountBtns">
+                            <button type="button" onclick="setSubareaCount(1)" data-count="1" class="sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-600 text-white cursor-pointer">1</button>
+                            <button type="button" onclick="setSubareaCount(2)" data-count="2" class="sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer">2</button>
+                            <button type="button" onclick="setSubareaCount(4)" data-count="4" class="sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer">4</button>
+                            <button type="button" onclick="setSubareaCount(6)" data-count="6" class="sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer">6</button>
+                            <button type="button" onclick="setSubareaCount(8)" data-count="8" class="sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer">8</button>
+                            <button type="button" onclick="setSubareaCount(12)" data-count="12" class="sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer">12</button>
+                        </div>
+                        <div class="flex items-center justify-between text-[10px] bg-slate-950/70 border border-slate-800 rounded px-2 py-1">
+                            <span class="text-slate-400">Área total:</span>
+                            <span id="totalAreaVal" class="font-mono font-bold text-cyan-300">-- km²</span>
+                        </div>
+                        <div id="subareaSelector" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto pr-1"></div>
+                        <p id="subareaHint" class="hidden text-[10px] text-slate-400">Obs.: fatias de largura igual; em polígonos irregulares a área (km²/m²) varia. Clique para selecionar.</p>
+                    </div>
                 </section>
 
                 <!-- 2. CONDIÇÕES AMBIENTAIS -->
-                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-3">
+                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
                     <div class="flex items-center justify-between">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
                             <i data-lucide="wind" class="w-3.5 h-3.5"></i> 2. Condições Ambientais
                         </h2>
-                        <button id="btnFetchWeather" onclick="fetchOpenMeteo()" class="text-[11px] font-semibold px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 flex items-center gap-1 transition">
+                        <button id="btnFetchWeather" onclick="fetchOpenMeteo()" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-bold text-amber-300 flex items-center gap-1 transition cursor-pointer">
                             <i data-lucide="refresh-cw" class="w-3 h-3"></i> Atualizar API
                         </button>
                     </div>
 
-                    <!-- Corrente Marinha -->
                     <div class="grid grid-cols-2 gap-2">
                         <div>
                             <label class="block text-[10px] font-semibold text-slate-400 mb-1">Corrente Vel. (m/s)</label>
-                            <input type="number" id="currentSpeed" step="0.05" min="0" value="0.35" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none">
+                            <input type="number" id="currentSpeed" step="0.01" min="0" value="0.35" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
                         </div>
                         <div>
                             <label class="block text-[10px] font-semibold text-slate-400 mb-1">Corrente Dir. (° para)</label>
-                            <input type="number" id="currentDir" min="0" max="359" value="25" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none">
+                            <input type="number" id="currentDir" min="0" max="359" value="25" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
                         </div>
-                    </div>
-
-                    <!-- Vento -->
-                    <div class="grid grid-cols-2 gap-2">
                         <div>
                             <label class="block text-[10px] font-semibold text-slate-400 mb-1">Vento Vel. (nós)</label>
                             <div class="relative">
-                                <input type="number" id="windSpeedKn" step="1" min="0" value="16" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
-                                <span id="windMsBadge" class="absolute right-2 top-1.5 text-[10px] text-slate-500 font-mono">8.2 m/s</span>
+                                <input type="number" id="windSpeedKn" min="0" value="16" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
+                                <span id="windMsBadge" class="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-mono text-slate-400">8.2 m/s</span>
                             </div>
                         </div>
                         <div>
                             <label class="block text-[10px] font-semibold text-slate-400 mb-1">Vento Dir. (° para)</label>
                             <input type="number" id="windDir" min="0" max="359" value="40" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
                         </div>
-                    </div>
-
-                    <!-- Ondas e Visibilidade -->
-                    <div class="grid grid-cols-2 gap-2">
                         <div>
                             <label class="block text-[10px] font-semibold text-slate-400 mb-1">Altura de Ondas (m)</label>
-                            <input type="number" id="waveHeight" step="0.1" min="0" value="1.2" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none">
+                            <input type="number" id="waveHeight" step="0.1" min="0" value="1.2" oninput="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:border-amber-500 focus:outline-none">
                         </div>
                         <div>
                             <label class="block text-[10px] font-semibold text-slate-400 mb-1">Visibilidade (mn)</label>
-                            <select id="visibilityNm" onchange="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-semibold text-white focus:border-cyan-500 focus:outline-none">
-                                <option value="0.5">0.5 mn (Baixa / Neblina)</option>
-                                <option value="1">1.0 mn (Restrita)</option>
+                            <select id="visibilityNm" onchange="recalculateSAR()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-semibold text-white focus:border-amber-500 focus:outline-none">
+                                <option value="0.5">0.5 mn (Ruim)</option>
+                                <option value="1">1.0 mn (Baixa)</option>
                                 <option value="3" selected>3.0 mn (Moderada)</option>
                                 <option value="5">5.0 mn (Boa)</option>
                                 <option value="10">10.0 mn (Excelente)</option>
@@ -195,17 +220,16 @@
                         </div>
                     </div>
 
-                    <!-- Quick External Links -->
-                    <div class="flex gap-2 pt-1">
-                        <a id="linkWindy" href="https://www.windy.com/?-27.62,-48.44,10" target="_blank" rel="noopener noreferrer" class="flex-1 text-center py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 flex items-center justify-center gap-1 transition">
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                        <a id="linkWindy" href="https://www.windy.com/?-27.380,-48.450,10,i:pressure,p:wind" target="_blank" rel="noopener noreferrer" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-200 flex items-center justify-center gap-1 transition">
                             <i data-lucide="external-link" class="w-3 h-3 text-amber-400"></i> Windy
                         </a>
-                        <a id="linkMohid" href="https://ciram.epagri.sc.gov.br/mohidsc/?source=mohid&variable=mag&time=42&domain=FPOLIS_Bays" target="_blank" rel="noopener noreferrer" class="flex-1 text-center py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 flex items-center justify-center gap-1 transition">
+                        <a href="https://ciram.epagri.sc.gov.br/ciram_arquivos/mohid/" target="_blank" rel="noopener noreferrer" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-200 flex items-center justify-center gap-1 transition">
                             <i data-lucide="external-link" class="w-3 h-3 text-cyan-400"></i> MOHID SC
                         </a>
                     </div>
-                    <!-- Selo de atualização da API -->
-                    <div id="apiUpdateBadge" class="hidden text-[10px] text-emerald-400 bg-emerald-950/50 border border-emerald-800/60 rounded-lg px-2 py-1 flex items-center justify-between font-mono">
+
+                    <div id="apiUpdateBadge" class="hidden text-[10px] bg-emerald-950/50 border border-emerald-700/50 rounded-lg px-2 py-1 flex items-center justify-between text-emerald-300 font-mono">
                         <span>Atualizado via Open-Meteo</span>
                         <span id="apiUpdateTime">--:--</span>
                     </div>
@@ -306,22 +330,79 @@
                     </div>
                 </section>
 
+                <!-- 5. EMBARCAÇÃO E AUTONOMIA DE COMBUSTÍVEL -->
+                <section class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-orange-400 flex items-center gap-1.5">
+                            <i data-lucide="fuel" class="w-3.5 h-3.5"></i> 5. Embarcação &amp; Autonomia
+                        </h2>
+                        <span id="fuelStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-bold">Aguardando rota</span>
+                    </div>
+
+                    <select id="vesselProfile" onchange="onVesselProfileChange()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white focus:border-orange-500 focus:outline-none">
+                        <option value="resgate05" selected>Resgate 05 (BBS) • 660 L Gasolina</option>
+                        <option value="jetski">Jet Ski / Motonáutica • 60 L Gasolina</option>
+                        <option value="custom">Personalizada</option>
+                    </select>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Tanque (L)</label>
+                            <input type="number" id="tankCapacityL" min="1" step="1" value="660" oninput="onFuelParamManualEdit()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:border-orange-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Reserva (%)</label>
+                            <input type="number" id="safetyReservePct" min="0" max="60" step="1" value="30" oninput="onFuelParamManualEdit()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-white focus:border-orange-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Cons. Busca (L/h)</label>
+                            <input type="number" id="customSearchLph" min="0" step="1" placeholder="Auto" oninput="updateFuelConsumptionUI()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-amber-300 focus:border-orange-500 focus:outline-none" title="Deixe em branco para estimativa automática pela curva da embarcação">
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+                            <span>Curva de Consumo</span>
+                            <span id="fuelCurveNote" class="font-mono text-[9px] text-slate-400">20kn→50L/h | 40kn→200L/h</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-[10px] font-semibold text-slate-400 mb-1">Desloc. ida+volta (mn)</label>
+                                <input type="number" id="transitDistanceNm" min="0" step="0.5" value="0" oninput="updateFuelConsumptionUI()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white focus:border-orange-500 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-semibold text-slate-400 mb-1">Vel. deslocamento (nós)</label>
+                                <input type="number" id="transitSpeedKn" min="1" step="1" value="20" oninput="updateFuelConsumptionUI()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white focus:border-orange-500 focus:outline-none">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Barra de Progresso e Semáforo Operacional -->
+                    <div id="fuelAlertBox" class="bg-slate-900 border-l-4 border-slate-600 rounded-r-lg p-2 text-[10px] leading-relaxed text-slate-300">
+                        Carregue uma área de busca para calcular o consumo estimado da embarcação.
+                    </div>
+                </section>
+
             </div>
 
             <!-- BOTTOM OPERATIONAL SUMMARY BAR -->
-            <div class="bg-slate-950 border-t border-slate-800 p-3 shrink-0">
-                <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="bg-slate-950 border-t border-slate-800 p-2.5 sm:p-3 pb-safe shrink-0">
+                <div class="grid grid-cols-4 gap-1.5 text-center">
                     <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800">
                         <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Distância</div>
-                        <div id="statDistance" class="text-sm font-mono font-bold text-amber-400">-- mn</div>
+                        <div id="statDistance" class="text-xs font-mono font-bold text-amber-400">-- mn</div>
                     </div>
                     <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800">
                         <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Pernadas</div>
-                        <div id="statLegs" class="text-sm font-mono font-bold text-cyan-400">--</div>
+                        <div id="statLegs" class="text-xs font-mono font-bold text-cyan-400">--</div>
                     </div>
                     <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800">
                         <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Tempo Est.</div>
-                        <div id="statTime" class="text-sm font-mono font-bold text-emerald-400">--h --m</div>
+                        <div id="statTime" class="text-xs font-mono font-bold text-emerald-400">--h --m</div>
+                    </div>
+                    <div class="bg-slate-900 rounded-lg p-1.5 border border-slate-800" id="statFuelCard">
+                        <div class="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Combustível</div>
+                        <div id="statFuel" class="text-xs font-mono font-bold text-orange-400">-- L</div>
                     </div>
                 </div>
                 <div class="flex justify-between items-center mt-2 px-1 text-[10px] text-slate-400 font-mono">
@@ -332,12 +413,12 @@
         </aside>
 
         <!-- MAP VIEWPORT -->
-        <main class="flex-1 relative">
+        <main class="flex-1 relative min-h-[35%] lg:min-h-0">
             <div id="map"></div>
 
-            <!-- Vector Compass SVG Overlay (reposicionado para baixo-esquerda) -->
-            <div class="absolute bottom-6 left-4 z-[900] bg-slate-900/90 backdrop-blur border border-slate-700/80 rounded-2xl p-2 shadow-2xl flex flex-col items-center">
-                <svg id="vectorCompass" width="92" height="92" viewBox="0 0 100 100">
+            <!-- Vector Compass SVG Overlay (compacto no celular) -->
+            <div class="absolute bottom-2 left-2 sm:bottom-6 sm:left-4 z-[900] bg-slate-900/90 backdrop-blur border border-slate-700/80 rounded-xl sm:rounded-2xl p-1.5 sm:p-2 shadow-2xl flex flex-col items-center">
+                <svg id="vectorCompass" class="w-16 h-16 sm:w-[92px] sm:h-[92px]" viewBox="0 0 100 100">
                     <circle cx="50" cy="50" r="44" fill="#0f172a" stroke="#334155" stroke-width="2" />
                     <circle cx="50" cy="50" r="34" fill="none" stroke="#1e293b" stroke-width="1" stroke-dasharray="2,2" />
                     <text x="50" y="14" text-anchor="middle" fill="#cbd5e1" font-size="9" font-weight="bold">N</text>
@@ -493,9 +574,43 @@
         const NM_TO_M = 1852;
         const KNOTS_TO_MS = 0.514444;
 
+        // Perfis de Embarcações (curva de consumo em L/h conforme velocidade em nós)
+        const VESSEL_PROFILES = {
+            resgate05: {
+                name: 'Resgate 05 (BBS)',
+                tankL: 660,
+                reservePct: 30,
+                transitSpeedKn: 20,
+                curveNote: '20kn→50L/h | 40kn→200L/h',
+                // Modelo quadrático calibrado exatamente em (20kn, 50 L/h) e (40kn, 200 L/h)
+                lphAtSpeed: (kn) => Math.max(4, 0.125 * kn * kn)
+            },
+            jetski: {
+                name: 'Jet Ski / Motonáutica',
+                tankL: 60,
+                reservePct: 30,
+                transitSpeedKn: 25,
+                curveNote: '15kn→12L/h | 30kn→30L/h',
+                lphAtSpeed: (kn) => Math.max(2, 0.025 * kn * kn + 0.25 * kn)
+            },
+            custom: {
+                name: 'Personalizada',
+                tankL: 200,
+                reservePct: 30,
+                transitSpeedKn: 15,
+                curveNote: 'Informe o consumo em L/h',
+                lphAtSpeed: (kn) => Math.max(3, 0.125 * kn * kn)
+            }
+        };
+
         // Estado global da aplicação
         let map;
         let areaPolygonCoords = []; // Array of [lat, lon]
+        let subareaCount = 1;
+        let selectedSubareaIndex = 0;
+        let subareaBounds = []; // Lista de intervalos { index, xMin, xMax }
+        let totalAreaSqM = 0;
+        let subareaAreasSqM = [];
         let searchPatternCoords = []; // Array of [lat, lon] representing the trackline
         let searchLegsCount = 0;
         let totalDistanceNm = 0;
@@ -509,6 +624,7 @@
         // Camadas Leaflet
         let areaLayer = null;
         let areaLayerGroup = L.layerGroup();
+        let subareasLayerGroup = L.layerGroup();
         let patternLayerGroup = L.layerGroup();
         let patternLayer = null;
         let markersLayer = L.layerGroup();
@@ -542,7 +658,7 @@
                 zoomControl: true,
                 center: [-27.32, -48.35],
                 zoom: 11,
-                layers: [esriSat, seaMarks, areaLayerGroup, patternLayerGroup, markersLayer, editHandlesLayer, vectorsLayer]
+                layers: [esriSat, seaMarks, areaLayerGroup, subareasLayerGroup, patternLayerGroup, markersLayer, editHandlesLayer, vectorsLayer]
             });
 
             const baseMaps = {
@@ -588,7 +704,12 @@
 
         function toggleSidebar() {
             const sb = document.getElementById('sidebar');
-            if (sb) sb.classList.toggle('-translate-x-full');
+            if (!sb) return;
+            sb.classList.toggle('hidden');
+            // Recalcula o tamanho do mapa Leaflet após expandir/recolher o painel
+            setTimeout(() => {
+                if (map) map.invalidateSize();
+            }, 200);
         }
 
         // ============================================================
@@ -658,14 +779,21 @@
                 }
             }
             areaPolygonCoords = coords;
+            subareaCount = 1;
+            selectedSubareaIndex = 0;
             isRouteManuallyEdited = false;
             areaLayerGroup.clearLayers();
+            subareasLayerGroup.clearLayers();
             areaLayer = L.polygon(coords, {
                 color: '#06b6d4',
                 weight: 2.5,
                 fillColor: '#06b6d4',
                 fillOpacity: 0.18
             }).addTo(areaLayerGroup);
+
+            const subCtrl = document.getElementById('subareaControl');
+            if (subCtrl) subCtrl.classList.remove('hidden');
+            updateSubareaUI();
 
             map.fitBounds(areaLayer.getBounds(), { padding: [50, 50] });
 
@@ -675,6 +803,105 @@
 
             updateExternalLinks();
             recalculateSAR();
+        }
+
+        function setSubareaCount(count) {
+            const safeCount = Math.min(50, Math.max(1, parseInt(count, 10) || 1));
+            subareaCount = safeCount;
+            if (selectedSubareaIndex >= safeCount) selectedSubareaIndex = 0;
+            const inputEl = document.getElementById('subareaCountInput');
+            if (inputEl) inputEl.value = safeCount;
+            isRouteManuallyEdited = false;
+            updateSubareaUI();
+            recalculateSAR();
+            if (safeCount === 1) {
+                showToast('Exibindo a área inteira.');
+            } else {
+                showToast(`Área dividida em ${safeCount} subáreas. Exibindo Área ${selectedSubareaIndex + 1}.`);
+            }
+        }
+
+        function autoSplitByAutonomy() {
+            if (!areaPolygonCoords.length) {
+                showToast('Carregue um arquivo .KML primeiro.');
+                return;
+            }
+            const key = document.getElementById('vesselProfile')?.value || 'resgate05';
+            const profile = VESSEL_PROFILES[key] || VESSEL_PROFILES.resgate05;
+            const tankL = Math.max(1, parseFloat(document.getElementById('tankCapacityL')?.value) || profile.tankL);
+            const reservePct = Math.min(80, Math.max(0, parseFloat(document.getElementById('safetyReservePct')?.value) || 0));
+            const searchSpdKn = Math.max(1, parseFloat(document.getElementById('searchSpeed')?.value) || 12);
+            const transitDistNm = Math.max(0, parseFloat(document.getElementById('transitDistanceNm')?.value) || 0);
+            const transitSpdKn = Math.max(1, parseFloat(document.getElementById('transitSpeedKn')?.value) || profile.transitSpeedKn);
+            const customLphRaw = document.getElementById('customSearchLph')?.value?.trim();
+            const searchLph = (customLphRaw !== '' && !isNaN(parseFloat(customLphRaw)) && parseFloat(customLphRaw) >= 0)
+                ? parseFloat(customLphRaw)
+                : profile.lphAtSpeed(searchSpdKn);
+            const transitLph = profile.lphAtSpeed(transitSpdKn);
+
+            const usableFuelL = tankL * (1 - reservePct / 100);
+            const transitFuelL = (transitDistNm / transitSpdKn) * transitLph;
+            const availForSearchL = usableFuelL - transitFuelL;
+
+            if (availForSearchL <= 0) {
+                showToast('Só o deslocamento ida+volta já consome a reserva de segurança.', 4500);
+                return;
+            }
+
+            // Estima o combustível total da área inteira multiplicando pelo número atual de subáreas
+            const currentSearchFuelL = (totalDistanceNm / searchSpdKn) * searchLph;
+            const estFullAreaFuelL = currentSearchFuelL * subareaCount;
+            const recommended = Math.min(50, Math.max(1, Math.ceil(estFullAreaFuelL / availForSearchL)));
+
+            setSubareaCount(recommended);
+            showToast(`Divisão automática: ${recommended} subáreas estimadas para caber em ${Math.round(usableFuelL)} L úteis (com ${reservePct}% de reserva).`, 5000);
+        }
+
+        function selectSubarea(idx) {
+            selectedSubareaIndex = idx;
+            isRouteManuallyEdited = false;
+            updateSubareaUI();
+            recalculateSAR();
+            showToast(`Subárea selecionada: Área ${idx + 1} de ${subareaCount}.`);
+        }
+
+        function updateSubareaUI() {
+            const inputEl = document.getElementById('subareaCountInput');
+            if (inputEl) inputEl.value = subareaCount;
+
+            const btns = document.querySelectorAll('.sub-cnt-btn');
+            btns.forEach(btn => {
+                const c = parseInt(btn.getAttribute('data-count'), 10);
+                if (c === subareaCount) {
+                    btn.className = 'sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-600 text-white cursor-pointer';
+                } else {
+                    btn.className = 'sub-cnt-btn px-2 py-0.5 text-[10px] font-bold rounded bg-slate-800 text-slate-400 hover:text-white cursor-pointer';
+                }
+            });
+
+            const totalEl = document.getElementById('totalAreaVal');
+            if (totalEl) totalEl.textContent = totalAreaSqM > 0 ? formatArea(totalAreaSqM) : '-- km²';
+
+            const selector = document.getElementById('subareaSelector');
+            const hint = document.getElementById('subareaHint');
+            if (!selector || !hint) return;
+
+            if (subareaCount <= 1) {
+                selector.classList.add('hidden');
+                hint.classList.add('hidden');
+                selector.innerHTML = '';
+                return;
+            }
+
+            selector.classList.remove('hidden');
+            hint.classList.remove('hidden');
+            let html = '';
+            for (let i = 0; i < subareaCount; i++) {
+                const active = i === selectedSubareaIndex;
+                const areaTxt = subareaAreasSqM[i] > 0 ? formatArea(subareaAreasSqM[i]) : '--';
+                html += `<button type="button" onclick="selectSubarea(${i})" class="py-1.5 px-2 rounded-lg text-[10px] font-bold border transition cursor-pointer flex flex-col items-center leading-tight ${active ? 'bg-amber-500 text-slate-950 border-amber-400 shadow' : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-cyan-500'}"><span>Área ${i + 1}</span><span class="font-mono text-[9px] opacity-90">${areaTxt}</span></button>`;
+            }
+            selector.innerHTML = html;
         }
 
         // ============================================================
@@ -920,20 +1147,89 @@
             document.getElementById('statDistance').textContent = `${totalDistanceNm.toFixed(2)} mn`;
             document.getElementById('statLegs').textContent = `${searchLegsCount}`;
             document.getElementById('statTime').textContent = `${h}h ${String(m).padStart(2, '0')}m`;
+            updateFuelConsumptionUI();
         }
 
-        function redrawPatternEndpoints() {
-            markersLayer.clearLayers();
-            if (searchPatternCoords.length >= 2) {
-                const csp = searchPatternCoords[0];
-                L.circleMarker(csp, { radius: 8, fillColor: '#f97316', color: '#fff', weight: 2, fillOpacity: 1, className: 'csp-marker-icon' })
-                    .bindPopup(`<b>CSP - Início da Busca</b><br>Lat: ${csp[0].toFixed(5)}<br>Lon: ${csp[1].toFixed(5)}`)
-                    .addTo(markersLayer);
+        function onVesselProfileChange() {
+            const key = document.getElementById('vesselProfile').value || 'resgate05';
+            const profile = VESSEL_PROFILES[key] || VESSEL_PROFILES.resgate05;
+            document.getElementById('tankCapacityL').value = profile.tankL;
+            document.getElementById('safetyReservePct').value = profile.reservePct;
+            document.getElementById('transitSpeedKn').value = profile.transitSpeedKn;
+            document.getElementById('customSearchLph').value = '';
+            const note = document.getElementById('fuelCurveNote');
+            if (note) note.textContent = profile.curveNote;
+            updateFuelConsumptionUI();
+        }
 
-                const end = searchPatternCoords[searchPatternCoords.length - 1];
-                L.circleMarker(end, { radius: 7, fillColor: '#ef4444', color: '#fff', weight: 2, fillOpacity: 1 })
-                    .bindPopup(`<b>Fim da Busca</b><br>Lat: ${end[0].toFixed(5)}<br>Lon: ${end[1].toFixed(5)}`)
-                    .addTo(markersLayer);
+        function onFuelParamManualEdit() {
+            updateFuelConsumptionUI();
+        }
+
+        function updateFuelConsumptionUI() {
+            const statFuel = document.getElementById('statFuel');
+            const statFuelCard = document.getElementById('statFuelCard');
+            const badge = document.getElementById('fuelStatusBadge');
+            const alertBox = document.getElementById('fuelAlertBox');
+            if (!statFuel || !badge || !alertBox) return;
+
+            if (!totalDistanceNm || totalDistanceNm <= 0) {
+                statFuel.textContent = '-- L';
+                badge.textContent = 'Aguardando rota';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-bold';
+                alertBox.className = 'bg-slate-900 border-l-4 border-slate-600 rounded-r-lg p-2 text-[10px] leading-relaxed text-slate-300';
+                alertBox.textContent = 'Carregue uma área de busca para calcular o consumo estimado da embarcação.';
+                return;
+            }
+
+            const key = document.getElementById('vesselProfile')?.value || 'resgate05';
+            const profile = VESSEL_PROFILES[key] || VESSEL_PROFILES.resgate05;
+            const tankL = Math.max(1, parseFloat(document.getElementById('tankCapacityL')?.value) || profile.tankL);
+            const reservePct = Math.min(80, Math.max(0, parseFloat(document.getElementById('safetyReservePct')?.value) || 0));
+            const searchSpdKn = Math.max(1, parseFloat(document.getElementById('searchSpeed')?.value) || 12);
+            const transitDistNm = Math.max(0, parseFloat(document.getElementById('transitDistanceNm')?.value) || 0);
+            const transitSpdKn = Math.max(1, parseFloat(document.getElementById('transitSpeedKn')?.value) || profile.transitSpeedKn);
+            const customLphRaw = document.getElementById('customSearchLph')?.value?.trim();
+            const searchLph = (customLphRaw !== '' && !isNaN(parseFloat(customLphRaw)) && parseFloat(customLphRaw) >= 0)
+                ? parseFloat(customLphRaw)
+                : profile.lphAtSpeed(searchSpdKn);
+            const transitLph = profile.lphAtSpeed(transitSpdKn);
+
+            const searchHours = totalDistanceNm / searchSpdKn;
+            const transitHours = transitDistNm / transitSpdKn;
+            const searchFuelL = searchHours * searchLph;
+            const transitFuelL = transitHours * transitLph;
+            const totalFuelL = searchFuelL + transitFuelL;
+            const usableFuelL = tankL * (1 - reservePct / 100);
+            const pctTank = (totalFuelL / tankL) * 100;
+
+            statFuel.textContent = `${Math.round(totalFuelL)} L`;
+
+            const transitText = transitDistNm > 0
+                ? `<br>Desloc.: <strong>${Math.round(transitFuelL)} L</strong> (${transitDistNm.toFixed(1)} mn a ${transitSpdKn} nós ≈ ${transitLph.toFixed(0)} L/h).`
+                : '';
+
+            if (totalFuelL <= usableFuelL) {
+                statFuel.className = 'text-xs font-mono font-bold text-emerald-400';
+                if (statFuelCard) statFuelCard.className = 'bg-slate-900 rounded-lg p-1.5 border border-emerald-700/60';
+                badge.textContent = `OK • ${pctTank.toFixed(0)}% tanque`;
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 font-bold';
+                alertBox.className = 'bg-emerald-950/30 border-l-4 border-emerald-500 rounded-r-lg p-2 text-[10px] leading-relaxed text-emerald-100';
+                alertBox.innerHTML = `<strong class="text-emerald-400">Autonomia OK:</strong> Busca consome <strong>${Math.round(searchFuelL)} L</strong> (${searchLph.toFixed(0)} L/h a ${searchSpdKn} nós).${transitText}<br>Total: <strong>${Math.round(totalFuelL)} L / ${tankL} L</strong> (reserva de ${reservePct}% preservada).`;
+            } else if (totalFuelL <= tankL) {
+                statFuel.className = 'text-xs font-mono font-bold text-amber-400';
+                if (statFuelCard) statFuelCard.className = 'bg-slate-900 rounded-lg p-1.5 border border-amber-600/70';
+                badge.textContent = `ALERTA • ${pctTank.toFixed(0)}%`;
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-600 font-bold';
+                alertBox.className = 'bg-amber-950/30 border-l-4 border-amber-500 rounded-r-lg p-2 text-[10px] leading-relaxed text-amber-100';
+                alertBox.innerHTML = `<strong class="text-amber-400">Atenção (Reserva!):</strong> Total de <strong>${Math.round(totalFuelL)} L</strong> (${pctTank.toFixed(0)}%) invade a reserva de segurança de ${reservePct}% (${Math.round(tankL - usableFuelL)} L).${transitText}`;
+            } else {
+                statFuel.className = 'text-xs font-mono font-bold text-red-400';
+                if (statFuelCard) statFuelCard.className = 'bg-slate-900 rounded-lg p-1.5 border border-red-600/80';
+                badge.textContent = `EXCEDE • ${pctTank.toFixed(0)}%`;
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-red-950 text-red-300 border border-red-600 font-bold';
+                alertBox.className = 'bg-red-950/30 border-l-4 border-red-500 rounded-r-lg p-2 text-[10px] leading-relaxed text-red-100';
+                alertBox.innerHTML = `<strong class="text-red-400">Tanque insuficiente:</strong> Estimativa de <strong>${Math.round(totalFuelL)} L</strong> excede os <strong>${tankL} L</strong>.${transitText}<br>Sugestão: divida a área em 2 ou mais subáreas.`;
             }
         }
 
@@ -1194,12 +1490,91 @@
             let minX = Infinity, maxX = -Infinity;
             rotPoly.forEach(p => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; });
 
+            const totalWidth = maxX - minX;
+            const sliceWidth = totalWidth / subareaCount;
+            const activeSliceMinX = minX + selectedSubareaIndex * sliceWidth;
+            const activeSliceMaxX = (selectedSubareaIndex === subareaCount - 1) ? maxX : activeSliceMinX + sliceWidth;
+
+            // Calcular área total do polígono e área aproximada de cada subárea (em m²)
+            totalAreaSqM = computePolygonAreaSqM(rotPoly);
+            subareaAreasSqM = [];
+            for (let s = 0; s < subareaCount; s++) {
+                const sMinX = minX + s * sliceWidth;
+                const sMaxX = (s === subareaCount - 1) ? maxX : sMinX + sliceWidth;
+                subareaAreasSqM.push(computeSliceAreaSqM(rotPoly, sMinX, sMaxX));
+            }
+            updateSubareaUI();
+
+            // Desenhar divisórias e rótulos das subáreas no mapa
+            subareasLayerGroup.clearLayers();
+            if (subareaCount > 1 && totalWidth > 0) {
+                const subColors = ['#f59e0b', '#06b6d4', '#a855f7', '#ec4899'];
+                for (let s = 0; s < subareaCount; s++) {
+                    const sMinX = minX + s * sliceWidth;
+                    const sMaxX = (s === subareaCount - 1) ? maxX : sMinX + sliceWidth;
+                    const isSelected = s === selectedSubareaIndex;
+
+                    // Linha divisória à direita de cada subárea (exceto a última)
+                    if (s < subareaCount - 1) {
+                        const divX = sMaxX;
+                        const divYs = [];
+                        for (let i = 0; i < rotPoly.length; i++) {
+                            const p1 = rotPoly[i];
+                            const p2 = rotPoly[(i + 1) % rotPoly.length];
+                            if ((p1.x <= divX && p2.x > divX) || (p2.x <= divX && p1.x > divX)) {
+                                const t = (divX - p1.x) / (p2.x - p1.x);
+                                divYs.push(p1.y + t * (p2.y - p1.y));
+                            }
+                        }
+                        if (divYs.length >= 2) {
+                            divYs.sort((a, b) => a - b);
+                            const pStart = xyToLatLon(divX * cosR + divYs[0] * sinR, -divX * sinR + divYs[0] * cosR, origin);
+                            const pEnd = xyToLatLon(divX * cosR + divYs[divYs.length - 1] * sinR, -divX * sinR + divYs[divYs.length - 1] * cosR, origin);
+                            L.polyline([pStart, pEnd], {
+                                color: '#f59e0b',
+                                weight: 2,
+                                dashArray: '6,6',
+                                opacity: 0.9
+                            }).addTo(subareasLayerGroup);
+                        }
+                    }
+
+                    // Rótulo central clicável da subárea
+                    const midX = (sMinX + sMaxX) / 2;
+                    const midYs = [];
+                    for (let i = 0; i < rotPoly.length; i++) {
+                        const p1 = rotPoly[i];
+                        const p2 = rotPoly[(i + 1) % rotPoly.length];
+                        if ((p1.x <= midX && p2.x > midX) || (p2.x <= midX && p1.x > midX)) {
+                            const t = (midX - p1.x) / (p2.x - p1.x);
+                            midYs.push(p1.y + t * (p2.y - p1.y));
+                        }
+                    }
+                    if (midYs.length >= 2) {
+                        midYs.sort((a, b) => a - b);
+                        const midY = (midYs[0] + midYs[midYs.length - 1]) / 2;
+                        const labelLatLon = xyToLatLon(midX * cosR + midY * sinR, -midX * sinR + midY * cosR, origin);
+                        const color = subColors[s % subColors.length];
+                        const areaShort = subareaAreasSqM[s] > 0 ? formatArea(subareaAreasSqM[s]) : '';
+                        const labelIcon = L.divIcon({
+                            className: 'subarea-label-icon',
+                            html: `<div style="padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:800;font-family:monospace;white-space:nowrap;border:2px solid ${isSelected ? '#ffffff' : color};background:${isSelected ? color : 'rgba(15,23,42,0.92)'};color:${isSelected ? '#0f172a' : '#f8fafc'};box-shadow:0 2px 10px rgba(0,0,0,0.6);cursor:pointer;">A${s + 1} · ${areaShort}</div>`,
+                            iconSize: [96, 22],
+                            iconAnchor: [48, 11]
+                        });
+                        L.marker(labelLatLon, { icon: labelIcon, zIndexOffset: 500 })
+                            .on('click', () => selectSubarea(s))
+                            .addTo(subareasLayerGroup);
+                    }
+                }
+            }
+
             const trackXY = [];
             let legs = 0;
             let direction = 1; // Alterna ida e volta
 
-            const startX = minX + Math.max(spacingM / 2, marginM);
-            const endX = maxX - Math.max(spacingM / 4, marginM);
+            const startX = activeSliceMinX + Math.max(spacingM / 2, marginM);
+            const endX = activeSliceMaxX - Math.max(spacingM / 4, marginM);
 
             for (let x = startX; x <= endX; x += spacingM) {
                 const intersectionsY = [];
@@ -1262,22 +1637,23 @@
                 return;
             }
             const now = new Date().toISOString();
+            const subLabel = subareaCount > 1 ? ` - Area ${selectedSubareaIndex + 1} de ${subareaCount}` : '';
             let gpx = `<?xml version="1.0" encoding="UTF-8"?>\n`;
             gpx += `<gpx version="1.1" creator="Planejador SAR CBMSC/GBS" xmlns="http://www.topografix.com/GPX/1/1">\n`;
-            gpx += `  <metadata><name>SAR Busca em Linhas Paralelas</name><time>${now}</time></metadata>\n`;
+            gpx += `  <metadata><name>SAR Busca em Linhas Paralelas${subLabel}</name><time>${now}</time></metadata>\n`;
 
             // Waypoint CSP
             const csp = searchPatternCoords[0];
             gpx += `  <wpt lat="${csp[0].toFixed(6)}" lon="${csp[1].toFixed(6)}">\n`;
-            gpx += `    <name>CSP - Inicio Busca</name><desc>Commence Search Point</desc><sym>Flag, Green</sym>\n  </wpt>\n`;
+            gpx += `    <name>CSP - Inicio Busca${subLabel}</name><desc>Commence Search Point</desc><sym>Flag, Green</sym>\n  </wpt>\n`;
 
             // Waypoint Fim
             const end = searchPatternCoords[searchPatternCoords.length - 1];
             gpx += `  <wpt lat="${end[0].toFixed(6)}" lon="${end[1].toFixed(6)}">\n`;
-            gpx += `    <name>Fim da Busca</name><sym>Flag, Red</sym>\n  </wpt>\n`;
+            gpx += `    <name>Fim da Busca${subLabel}</name><sym>Flag, Red</sym>\n  </wpt>\n`;
 
             // Rota com todos os waypoints na ordem (<rtept>)
-            gpx += `  <rte><name>Rota SAR (${String(calculatedHeading).padStart(3,'0')} deg)</name>\n`;
+            gpx += `  <rte><name>Rota SAR${subLabel} (${String(calculatedHeading).padStart(3,'0')} deg)</name>\n`;
             searchPatternCoords.forEach((pt, idx) => {
                 const wpName = idx === 0 ? 'CSP' : (idx === searchPatternCoords.length - 1 ? 'FIM' : `WP${idx}`);
                 gpx += `    <rtept lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"><name>${wpName}</name></rtept>\n`;
@@ -1285,7 +1661,7 @@
             gpx += `  </rte>\n`;
 
             // Track do Padrão de Busca
-            gpx += `  <trk><name>Padrao SAR (${String(calculatedHeading).padStart(3,'0')} deg)</name><trkseg>\n`;
+            gpx += `  <trk><name>Padrao SAR${subLabel} (${String(calculatedHeading).padStart(3,'0')} deg)</name><trkseg>\n`;
             searchPatternCoords.forEach(pt => {
                 gpx += `      <trkpt lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}"></trkpt>\n`;
             });
@@ -1304,10 +1680,11 @@
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `SAR_Busca_${new Date().toISOString().slice(0,10)}.gpx`;
+            const fileSuffix = subareaCount > 1 ? `_Area${selectedSubareaIndex + 1}de${subareaCount}` : '';
+            a.download = `SAR_Busca${fileSuffix}_${new Date().toISOString().slice(0,10)}.gpx`;
             a.click();
             URL.revokeObjectURL(url);
-            showToast('Arquivo .GPX exportado com sucesso!');
+            showToast(`Arquivo .GPX${subLabel} exportado com sucesso!`);
         }
 
         // ============================================================
@@ -1337,6 +1714,47 @@
             const lat = origin[0] + toDeg(y / EARTH_RADIUS_M);
             const lon = origin[1] + toDeg(x / (EARTH_RADIUS_M * Math.cos(toRad(origin[0]))));
             return [lat, lon];
+        }
+
+        function computePolygonAreaSqM(pts) {
+            let sum = 0;
+            for (let i = 0; i < pts.length; i++) {
+                const p1 = pts[i];
+                const p2 = pts[(i + 1) % pts.length];
+                sum += p1.x * p2.y - p2.x * p1.y;
+            }
+            return Math.abs(sum) / 2;
+        }
+
+        function computeSliceAreaSqM(rotPoly, xMin, xMax) {
+            const steps = 60;
+            const dx = (xMax - xMin) / steps;
+            if (dx <= 0) return 0;
+            let area = 0;
+            for (let i = 0; i < steps; i++) {
+                const x = xMin + (i + 0.5) * dx;
+                const ys = [];
+                for (let j = 0; j < rotPoly.length; j++) {
+                    const p1 = rotPoly[j];
+                    const p2 = rotPoly[(j + 1) % rotPoly.length];
+                    if ((p1.x <= x && p2.x > x) || (p2.x <= x && p1.x > x)) {
+                        const t = (x - p1.x) / (p2.x - p1.x);
+                        ys.push(p1.y + t * (p2.y - p1.y));
+                    }
+                }
+                ys.sort((a, b) => a - b);
+                for (let k = 0; k + 1 < ys.length; k += 2) {
+                    area += (ys[k + 1] - ys[k]) * dx;
+                }
+            }
+            return area;
+        }
+
+        function formatArea(sqM) {
+            if (sqM >= 1000000) {
+                return `${(sqM / 1000000).toFixed(2)} km²`;
+            }
+            return `${Math.round(sqM).toLocaleString('pt-BR')} m²`;
         }
 
         function haversineNm(p1, p2) {
