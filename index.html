@@ -1150,6 +1150,34 @@
             updateFuelConsumptionUI();
         }
 
+        function redrawPatternEndpoints() {
+            markersLayer.clearLayers();
+            if (searchPatternCoords.length < 2) return;
+
+            const csp = searchPatternCoords[0];
+            const fim = searchPatternCoords[searchPatternCoords.length - 1];
+
+            const cspIcon = L.divIcon({
+                className: 'csp-marker-icon',
+                html: `<div style="width:14px;height:14px;border-radius:9999px;background:#f97316;border:2px solid #ffffff;box-shadow:0 0 8px rgba(0,0,0,0.8);"></div>`,
+                iconSize: [14, 14],
+                iconAnchor: [7, 7]
+            });
+            L.marker(csp, { icon: cspIcon })
+                .bindTooltip('CSP (Início)', { direction: 'top', offset: [0, -8] })
+                .addTo(markersLayer);
+
+            const fimIcon = L.divIcon({
+                className: 'fim-marker-icon',
+                html: `<div style="width:14px;height:14px;border-radius:9999px;background:#ef4444;border:2px solid #ffffff;box-shadow:0 0 8px rgba(0,0,0,0.8);"></div>`,
+                iconSize: [14, 14],
+                iconAnchor: [7, 7]
+            });
+            L.marker(fim, { icon: fimIcon })
+                .bindTooltip('FIM', { direction: 'top', offset: [0, -8] })
+                .addTo(markersLayer);
+        }
+
         function onVesselProfileChange() {
             const key = document.getElementById('vesselProfile').value || 'resgate05';
             const profile = VESSEL_PROFILES[key] || VESSEL_PROFILES.resgate05;
@@ -1405,6 +1433,13 @@
 
             // 2. Cálculo Vetorial de Deriva (Corrente + 3% do Vento)
             const cRad = toRad(currDir);
+            const wRad = toRad(windDir);
+            const leewayMs = windMs * 0.03; // 3% do vento (leeway aproximado)
+            const combX = currSpeed * Math.sin(cRad) + leewayMs * Math.sin(wRad);
+            const combY = currSpeed * Math.cos(cRad) + leewayMs * Math.cos(wRad);
+            const combSpeed = Math.hypot(combX, combY);
+            const combDir = (toDeg(Math.atan2(combX, combY)) + 360) % 360;
+
             // 3. Regra Automática de Orientação das Pernadas (IAMSAR Vol. II / JP 3-50.1 §320)
             // Razão de deriva: (v * l) / (V * S), onde v = deriva em nós, l = comprimento no eixo da deriva (mn),
             // V = velocidade de busca (nós), S = espaçamento (mn).
